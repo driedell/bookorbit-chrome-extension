@@ -58,7 +58,8 @@ npm run typecheck
 ### Archive of Our Own
 
 - URL: `https://archiveofourown.org/works/{id}` (chapter URLs also work)
-- Prefers full-work fetch; falls back to per-chapter
+- Prefers full-work fetch (`?view_full_work=true`); falls back to per-chapter
+- Chapter bodies come from each `div.chapter[id^=chapter-]` article (`div.userstuff[role=article]`), not nested `.chapter.preface` summaries
 
 ### FanFiction.net
 

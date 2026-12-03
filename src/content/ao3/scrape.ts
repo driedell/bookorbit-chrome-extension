@@ -1,8 +1,10 @@
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
-
-function textContent(el: Element | null | undefined): string {
-  return (el?.textContent || "").replace(/\s+/g, " ").trim();
-}
+import {
+  extractChapterTitle,
+  extractDocumentChapterBody,
+  parseFullWorkChapters,
+  textContent,
+} from "./chapter-dom";
 
 function metaDd(groupClass: string): Element | null {
   const dt = document.querySelector(`dl.work.meta dt.${groupClass}, .work.meta dt.${groupClass}`);
@@ -56,17 +58,6 @@ function canonicalWorkUrl(workId: string): string {
   return `https://archiveofourown.org/works/${workId}`;
 }
 
-function chapterBodyHtml(doc: Document = document): string {
-  const chapter = doc.querySelector("#chapters .userstuff, div.userstuff[role='article'], .chapter .userstuff");
-  if (chapter) return chapter.innerHTML;
-  // Full-work view: multiple chapter blocks
-  const blocks = Array.from(doc.querySelectorAll("#chapters .chapter"));
-  if (blocks.length) {
-    return blocks.map((b) => b.querySelector(".userstuff")?.innerHTML || b.innerHTML).join("\n");
-  }
-  return "";
-}
-
 function discoverChapters(workId: string): WorkChapter[] {
   const select = document.querySelector<HTMLSelectElement>("#selected_id, #chapter_index select");
   if (select && select.options.length > 0) {
@@ -86,7 +77,7 @@ function discoverChapters(workId: string): WorkChapter[] {
   }
 
   const chapterLinks = Array.from(
-    document.querySelectorAll<HTMLAnchorElement>("ol.chapter .index a, #chapter_index a"),
+    document.querySelectorAll<HTMLAnchorElement>("ol.chapter.index a, #chapter_index a"),
   );
   if (chapterLinks.length) {
     return chapterLinks.map((a, i) => ({
@@ -96,7 +87,6 @@ function discoverChapters(workId: string): WorkChapter[] {
     }));
   }
 
-  // Single-chapter work
   return [
     {
       index: 1,
@@ -114,13 +104,13 @@ async function fetchDocument(url: string): Promise<Document> {
 }
 
 function extractChapterFromDoc(doc: Document, fallbackTitle: string, index: number, url: string): WorkChapter {
-  const titleEl = doc.querySelector(".chapter .title, h3.title, h2.heading");
-  let title = textContent(titleEl) || fallbackTitle;
-  title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallbackTitle;
-  const html = chapterBodyHtml(doc);
+  const html = extractDocumentChapterBody(doc);
   if (!html.trim()) {
     throw new Error(`Empty chapter body for chapter ${index}`);
   }
+  const titleEl = doc.querySelector(".chapter.preface h3.title, .chapter h3.title, h3.title");
+  let title = textContent(titleEl) || fallbackTitle;
+  title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallbackTitle;
   return { index, title, url, html };
 }
 
@@ -184,19 +174,29 @@ export async function scrapeWorkWithChapters(
       onProgress?.("Fetching full work…", 5);
       const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
       const doc = await fetchDocument(fullUrl);
-      const chapterBlocks = Array.from(doc.querySelectorAll("#chapters .chapter"));
-      if (chapterBlocks.length >= snapshot.chapters.length) {
-        snapshot.chapters = chapterBlocks.map((block, i) => {
-          const titleEl = block.querySelector(".title, h3.title");
-          const body = block.querySelector(".userstuff");
-          const meta = snapshot.chapters[i];
+      const parsed = parseFullWorkChapters(doc);
+      const withBodies = parsed.filter((c) => c.html.trim());
+      if (withBodies.length >= snapshot.chapters.length) {
+        snapshot.chapters = withBodies.map((c, i) => {
+          const meta = snapshot.chapters[i] ?? snapshot.chapters.find((m) => m.index === c.index);
           return {
             index: i + 1,
-            title: textContent(titleEl) || meta?.title || `Chapter ${i + 1}`,
+            title: c.title || meta?.title || `Chapter ${i + 1}`,
             url: meta?.url || snapshot.sourceUrl,
-            html: body?.innerHTML || block.innerHTML,
+            html: c.html,
           };
         });
+        onProgress?.("Chapters loaded from full work", 100);
+        return snapshot;
+      }
+      // Partial full-work parse: still usable if we got real bodies for every known chapter count
+      if (withBodies.length > 0 && withBodies.length === parsed.length) {
+        snapshot.chapters = withBodies.map((c, i) => ({
+          index: i + 1,
+          title: c.title || `Chapter ${i + 1}`,
+          url: snapshot.chapters[i]?.url || snapshot.sourceUrl,
+          html: c.html,
+        }));
         onProgress?.("Chapters loaded from full work", 100);
         return snapshot;
       }
@@ -211,26 +211,30 @@ export async function scrapeWorkWithChapters(
     const percent = Math.round(((i + 1) / snapshot.chapters.length) * 100);
     onProgress?.(`Fetching chapter ${i + 1}/${snapshot.chapters.length}…`, percent);
 
-    // Current page may already be this chapter
-    if (
+    const pathMatch = location.pathname.match(/\/chapters\/(\d+)/);
+    const chapterIdFromUrl = ch.url.match(/\/chapters\/(\d+)/)?.[1];
+    const onThisChapter =
       snapshot.chapters.length === 1 ||
-      location.href.includes(`/chapters/${ch.url.split("/").pop()}`) ||
-      (i === 0 && location.pathname.match(/\/works\/\d+\/?$/))
-    ) {
-      try {
-        const html = chapterBodyHtml(document);
-        if (html.trim() && snapshot.chapters.length === 1) {
-          filled.push({ ...ch, html });
-          continue;
+      (pathMatch && chapterIdFromUrl && pathMatch[1] === chapterIdFromUrl) ||
+      (i === 0 && /\/works\/\d+\/?$/.test(location.pathname) && !location.pathname.includes("/chapters/"));
+
+    if (onThisChapter) {
+      const html = extractDocumentChapterBody(document);
+      if (html.trim()) {
+        filled.push({
+          ...ch,
+          title: extractChapterTitle(document.body, ch.title),
+          html,
+        });
+        if (i < snapshot.chapters.length - 1) {
+          await new Promise((r) => setTimeout(r, 250));
         }
-      } catch {
-        // fetch below
+        continue;
       }
     }
 
     const doc = await fetchDocument(ch.url);
     filled.push(extractChapterFromDoc(doc, ch.title, ch.index, ch.url));
-    // Soft rate limit
     if (i < snapshot.chapters.length - 1) {
       await new Promise((r) => setTimeout(r, 250));
     }
