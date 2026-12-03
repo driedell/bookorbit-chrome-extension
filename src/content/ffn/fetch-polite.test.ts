@@ -7,23 +7,38 @@ import {
   parseRetryAfterMs,
   FfnFetchError,
   FFN_CHAPTER_429_RETRIES,
+  FFN_CHAPTER_GAP_MS,
   FFN_CHAPTER_RETRIES,
+  FFN_RETRY_BACKOFF_MAX_MS,
+  FFN_RETRY_BACKOFF_MIN_MS,
 } from "./fetch-polite";
 
+describe("FFN pacing constants", () => {
+  it("uses 250ms inter-chapter gap and 1–5s retry window", () => {
+    expect(FFN_CHAPTER_GAP_MS).toBe(250);
+    expect(FFN_RETRY_BACKOFF_MIN_MS).toBe(1_000);
+    expect(FFN_RETRY_BACKOFF_MAX_MS).toBe(5_000);
+  });
+});
+
 describe("parseRetryAfterMs", () => {
-  it("parses delta-seconds", () => {
-    expect(parseRetryAfterMs("5")).toBe(5000);
-    expect(parseRetryAfterMs("0")).toBe(0);
+  it("parses delta-seconds within retry window", () => {
+    expect(parseRetryAfterMs("2")).toBe(2000);
+    expect(parseRetryAfterMs("1")).toBe(1000);
   });
 
-  it("caps large delta-seconds", () => {
-    expect(parseRetryAfterMs("120")).toBe(30_000);
+  it("clamps large delta-seconds to 5s max", () => {
+    expect(parseRetryAfterMs("120")).toBe(5_000);
   });
 
-  it("parses HTTP-date relative to now", () => {
+  it("clamps sub-second Retry-After up to 1s min", () => {
+    expect(parseRetryAfterMs("0")).toBe(1_000);
+  });
+
+  it("parses HTTP-date relative to now (clamped)", () => {
     const now = Date.parse("Wed, 21 Oct 2015 07:28:00 GMT");
     const header = "Wed, 21 Oct 2015 07:28:10 GMT";
-    expect(parseRetryAfterMs(header, now)).toBe(10_000);
+    expect(parseRetryAfterMs(header, now)).toBe(5_000); // 10s → capped
   });
 
   it("returns undefined for missing/invalid", () => {
@@ -34,21 +49,24 @@ describe("parseRetryAfterMs", () => {
 });
 
 describe("ffnRetryBackoffMs", () => {
-  it("uses longer exponential backoff for 429", () => {
-    expect(ffnRetryBackoffMs(1, { status: 429 })).toBe(2000);
-    expect(ffnRetryBackoffMs(2, { status: 429 })).toBe(4000);
-    expect(ffnRetryBackoffMs(3, { status: 429 })).toBe(8000);
-    expect(ffnRetryBackoffMs(5, { status: 429 })).toBe(30_000); // capped
+  it("stays in 1000–5000ms for 429 exponential growth", () => {
+    expect(ffnRetryBackoffMs(1, { status: 429 })).toBe(1000);
+    expect(ffnRetryBackoffMs(2, { status: 429 })).toBe(2000);
+    expect(ffnRetryBackoffMs(3, { status: 429 })).toBe(4000);
+    expect(ffnRetryBackoffMs(4, { status: 429 })).toBe(5000);
+    expect(ffnRetryBackoffMs(8, { status: 429 })).toBe(5000);
   });
 
-  it("honors Retry-After when larger than exponential", () => {
-    expect(ffnRetryBackoffMs(1, { status: 429, retryAfterMs: 12_000 })).toBe(12_000);
-    expect(ffnRetryBackoffMs(3, { status: 429, retryAfterMs: 5_000 })).toBe(8000);
+  it("honors Retry-After within the 1–5s window", () => {
+    expect(ffnRetryBackoffMs(1, { status: 429, retryAfterMs: 3_500 })).toBe(3_500);
+    expect(ffnRetryBackoffMs(1, { status: 429, retryAfterMs: 12_000 })).toBe(5_000);
+    expect(ffnRetryBackoffMs(3, { status: 429, retryAfterMs: 2_000 })).toBe(4_000);
   });
 
-  it("uses shorter backoff for non-429", () => {
-    expect(ffnRetryBackoffMs(1)).toBe(600);
-    expect(ffnRetryBackoffMs(2, { status: 503 })).toBe(1200);
+  it("uses the same 1–5s window for non-429 retries", () => {
+    expect(ffnRetryBackoffMs(1)).toBe(1000);
+    expect(ffnRetryBackoffMs(2, { status: 503 })).toBe(2000);
+    expect(ffnRetryBackoffMs(5)).toBe(5000);
   });
 });
 

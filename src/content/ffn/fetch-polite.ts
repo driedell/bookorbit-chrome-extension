@@ -1,5 +1,5 @@
 /** Spacing between successful chapter requests (serialized fill loop). */
-export const FFN_CHAPTER_GAP_MS = 900;
+export const FFN_CHAPTER_GAP_MS = 250;
 
 /** Default attempts for ordinary chapter failures (empty body, 5xx, etc.). */
 export const FFN_CHAPTER_RETRIES = 6;
@@ -7,9 +7,12 @@ export const FFN_CHAPTER_RETRIES = 6;
 /** Extra attempts when FFN returns HTTP 429. */
 export const FFN_CHAPTER_429_RETRIES = 8;
 
-const BACKOFF_CAP_MS = 30_000;
-const BACKOFF_429_BASE_MS = 2_000;
-const BACKOFF_OTHER_BASE_MS = 600;
+/** Per-chapter retry backoff window (esp. 429). */
+export const FFN_RETRY_BACKOFF_MIN_MS = 1_000;
+export const FFN_RETRY_BACKOFF_MAX_MS = 5_000;
+
+const BACKOFF_429_BASE_MS = 1_000;
+const BACKOFF_OTHER_BASE_MS = 1_000;
 
 export class FfnFetchError extends Error {
   readonly status?: number;
@@ -23,7 +26,14 @@ export class FfnFetchError extends Error {
   }
 }
 
-/** Parse Retry-After as delta-seconds or HTTP-date → wait ms. */
+function clampRetryBackoffMs(ms: number): number {
+  return Math.min(
+    FFN_RETRY_BACKOFF_MAX_MS,
+    Math.max(FFN_RETRY_BACKOFF_MIN_MS, ms),
+  );
+}
+
+/** Parse Retry-After as delta-seconds or HTTP-date → wait ms (clamped to retry window). */
 export function parseRetryAfterMs(
   header: string | null | undefined,
   nowMs: number = Date.now(),
@@ -34,18 +44,18 @@ export function parseRetryAfterMs(
   if (/^\d+$/.test(trimmed)) {
     const sec = Number(trimmed);
     if (!Number.isFinite(sec) || sec < 0) return undefined;
-    return Math.min(BACKOFF_CAP_MS, sec * 1000);
+    return clampRetryBackoffMs(sec * 1000);
   }
   const when = Date.parse(trimmed);
   if (!Number.isFinite(when)) return undefined;
   const delta = when - nowMs;
   if (delta <= 0) return undefined;
-  return Math.min(BACKOFF_CAP_MS, delta);
+  return clampRetryBackoffMs(delta);
 }
 
 /**
  * Backoff before retry attempt `attempt` (1-based, after a failure).
- * 429 uses longer exponential growth and honors Retry-After when larger.
+ * Always clamped to 1000–5000ms. 429 honors Retry-After within that window.
  */
 export function ffnRetryBackoffMs(
   attempt: number,
@@ -54,10 +64,10 @@ export function ffnRetryBackoffMs(
   const n = Math.max(1, attempt);
   const is429 = opts?.status === 429;
   const base = is429 ? BACKOFF_429_BASE_MS : BACKOFF_OTHER_BASE_MS;
-  const exp = Math.min(BACKOFF_CAP_MS, base * 2 ** (n - 1));
+  const exp = clampRetryBackoffMs(base * 2 ** (n - 1));
   const fromHeader = opts?.retryAfterMs;
   if (typeof fromHeader === "number" && fromHeader > 0) {
-    return Math.min(BACKOFF_CAP_MS, Math.max(exp, fromHeader));
+    return clampRetryBackoffMs(Math.max(exp, fromHeader));
   }
   return exp;
 }
