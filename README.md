@@ -60,7 +60,8 @@ npm run typecheck
 - URL: `https://archiveofourown.org/works/{id}` (chapter URLs also work)
 - Prefers full-work fetch (`?view_full_work=true`); falls back to per-chapter
 - Chapter bodies come from each `div.chapter[id^=chapter-]` article (`div.userstuff[role=article]`), not nested `.chapter.preface` summaries
-- Per-chapter AO3 summaries (when present) are placed in the EPUB between the chapter title and the story body
+- Per-chapter AO3 summaries (when present) are placed in the EPUB between the chapter title and the story body, labeled **Summary:** (chapter 1 falls back to the work-level summary when AO3 omits a chapter preface summary)
+- Chapter start notes go after the summary; end notes go after the story body, labeled **Notes:**
 
 ### FanFiction.net
 

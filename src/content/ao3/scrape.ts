@@ -2,6 +2,8 @@ import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   extractChapterTitle,
   extractDocumentChapterBody,
+  extractDocumentChapterNotesAfter,
+  extractDocumentChapterNotesBefore,
   extractDocumentChapterSummary,
   parseFullWorkChapters,
   textContent,
@@ -112,8 +114,15 @@ function extractChapterFromDoc(doc: Document, fallbackTitle: string, index: numb
   const titleEl = doc.querySelector(".chapter.preface h3.title, .chapter h3.title, h3.title");
   let title = textContent(titleEl) || fallbackTitle;
   title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallbackTitle;
-  const summaryHtml = extractDocumentChapterSummary(doc) || undefined;
-  return { index, title, url, html, summaryHtml };
+  return {
+    index,
+    title,
+    url,
+    html,
+    summaryHtml: extractDocumentChapterSummary(doc) || undefined,
+    notesBeforeHtml: extractDocumentChapterNotesBefore(doc) || undefined,
+    notesAfterHtml: extractDocumentChapterNotesAfter(doc) || undefined,
+  };
 }
 
 export function scrapeWorkMetadata(): WorkSnapshot {
@@ -187,6 +196,8 @@ export async function scrapeWorkWithChapters(
             url: meta?.url || snapshot.sourceUrl,
             html: c.html,
             summaryHtml: c.summaryHtml || undefined,
+            notesBeforeHtml: c.notesBeforeHtml || undefined,
+            notesAfterHtml: c.notesAfterHtml || undefined,
           };
         });
         onProgress?.("Chapters loaded from full work", 100);
@@ -200,6 +211,8 @@ export async function scrapeWorkWithChapters(
           url: snapshot.chapters[i]?.url || snapshot.sourceUrl,
           html: c.html,
           summaryHtml: c.summaryHtml || undefined,
+          notesBeforeHtml: c.notesBeforeHtml || undefined,
+          notesAfterHtml: c.notesAfterHtml || undefined,
         }));
         onProgress?.("Chapters loaded from full work", 100);
         return snapshot;
@@ -230,6 +243,8 @@ export async function scrapeWorkWithChapters(
           title: extractChapterTitle(document.body, ch.title),
           html,
           summaryHtml: extractDocumentChapterSummary(document) || undefined,
+          notesBeforeHtml: extractDocumentChapterNotesBefore(document) || undefined,
+          notesAfterHtml: extractDocumentChapterNotesAfter(document) || undefined,
         });
         if (i < snapshot.chapters.length - 1) {
           await new Promise((r) => setTimeout(r, 250));

@@ -12,11 +12,30 @@ function chapterFilename(index: number): string {
   return `chapters/chapter-${String(index).padStart(4, "0")}.xhtml`;
 }
 
-function buildChapterXhtml(title: string, bodyHtml: string, summaryHtml?: string): string {
+function buildLabeledAside(
+  className: string,
+  label: string,
+  html: string | undefined,
+): string {
+  if (!html?.trim()) return "";
+  return `    <aside class="${className}" epub:type="bridgehead">
+      <p class="preface-label"><strong>${escapeXml(label)}</strong></p>
+      ${sanitizeHtmlToXhtml(html)}
+    </aside>
+`;
+}
+
+function buildChapterXhtml(
+  title: string,
+  bodyHtml: string,
+  summaryHtml?: string,
+  notesBeforeHtml?: string,
+  notesAfterHtml?: string,
+): string {
   const safeTitle = escapeXml(title);
-  const summary = summaryHtml?.trim()
-    ? `    <aside class="chapter-summary" epub:type="bridgehead">\n      ${sanitizeHtmlToXhtml(summaryHtml)}\n    </aside>\n`
-    : "";
+  const summary = buildLabeledAside("chapter-summary", "Summary:", summaryHtml);
+  const notesBefore = buildLabeledAside("chapter-notes chapter-notes-before", "Notes:", notesBeforeHtml);
+  const notesAfter = buildLabeledAside("chapter-notes chapter-notes-after", "Notes:", notesAfterHtml);
   const body = sanitizeHtmlToXhtml(bodyHtml);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
@@ -29,8 +48,8 @@ function buildChapterXhtml(title: string, bodyHtml: string, summaryHtml?: string
 <body>
   <section epub:type="chapter">
     <h1>${safeTitle}</h1>
-${summary}    ${body}
-  </section>
+${summary}${notesBefore}    ${body}
+${notesAfter}  </section>
 </body>
 </html>`;
 }
@@ -130,13 +149,23 @@ const STYLESHEET = `body {
   margin: 1em;
 }
 h1 { font-size: 1.4em; margin-bottom: 0.8em; }
-.chapter-summary {
-  font-style: italic;
+.chapter-summary,
+.chapter-notes {
   margin: 0 0 1.2em;
   padding-bottom: 0.8em;
   border-bottom: 1px solid #ccc;
 }
-.chapter-summary p { margin: 0.4em 0; }
+.chapter-summary { font-style: italic; }
+.chapter-notes-after {
+  margin-top: 1.2em;
+  border-bottom: 0;
+  border-top: 1px solid #ccc;
+  padding-top: 0.8em;
+  padding-bottom: 0;
+}
+.preface-label { margin: 0 0 0.4em; font-style: normal; }
+.chapter-summary p,
+.chapter-notes p { margin: 0.4em 0; }
 p { margin: 0.6em 0; }
 `;
 
@@ -192,7 +221,13 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
   for (const ch of work.chapters) {
     oebps.file(
       chapterFilename(ch.index),
-      buildChapterXhtml(ch.title || `Chapter ${ch.index}`, ch.html || "", ch.summaryHtml),
+      buildChapterXhtml(
+        ch.title || `Chapter ${ch.index}`,
+        ch.html || "",
+        ch.summaryHtml,
+        ch.notesBeforeHtml,
+        ch.notesAfterHtml,
+      ),
     );
   }
 

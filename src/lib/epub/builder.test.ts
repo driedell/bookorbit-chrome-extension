@@ -22,6 +22,8 @@ const sampleWork: WorkSnapshot = {
       title: "Beginning",
       url: "https://archiveofourown.org/works/123/chapters/1",
       summaryHtml: "<p>Chapter summary blurb.</p>",
+      notesBeforeHtml: "<p>Start note.</p>",
+      notesAfterHtml: "<p>End note.</p>",
       html: "<p>Hello <em>world</em>.</p><script>alert(1)</script>",
     },
     {
@@ -68,8 +70,14 @@ describe("buildEpub", () => {
     expect(ch1).toContain("Hello");
     expect(ch1.toLowerCase()).not.toContain("<script");
     expect(ch1).toContain('class="chapter-summary"');
+    expect(ch1).toContain("<strong>Summary:</strong>");
     expect(ch1).toContain("Chapter summary blurb");
-    expect(ch1.indexOf("Chapter summary blurb")).toBeLessThan(ch1.indexOf("Hello"));
+    expect(ch1).toContain("<strong>Notes:</strong>");
+    expect(ch1).toContain("Start note.");
+    expect(ch1).toContain("End note.");
+    expect(ch1.indexOf("Summary:")).toBeLessThan(ch1.indexOf("Start note."));
+    expect(ch1.indexOf("Start note.")).toBeLessThan(ch1.indexOf("Hello"));
+    expect(ch1.indexOf("Hello")).toBeLessThan(ch1.indexOf("End note."));
 
     const ch2 = await zip.file("OEBPS/chapters/chapter-0002.xhtml")!.async("string");
     expect(ch2).toContain("Chapter two");

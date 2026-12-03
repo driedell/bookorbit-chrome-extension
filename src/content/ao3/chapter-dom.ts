@@ -5,6 +5,9 @@
  * Selecting `#chapters .chapter` therefore doubles every chapter, and
  * `block.querySelector(".userstuff")` often returns the summary/notes blockquote
  * instead of the article body (`div.userstuff[role=article]`).
+ *
+ * Chapter 1 often has no per-chapter `.summary` in full-work view; AO3 shows the
+ * work-level preface summary instead. Fall back to that for the first chapter.
  */
 
 export function textContent(el: Element | null | undefined): string {
@@ -16,27 +19,106 @@ export function selectChapterBlocks(doc: ParentNode): Element[] {
   return Array.from(doc.querySelectorAll("#chapters > div.chapter[id^='chapter-']"));
 }
 
+function isWorkPrefaceSummary(el: Element): boolean {
+  const preface = el.closest(".preface");
+  if (!preface) return false;
+  // Chapter prefaces are `div.chapter.preface`; work preface is `div.preface.group` without `.chapter`.
+  return !preface.classList.contains("chapter") && !el.closest("div.chapter[id^='chapter-']");
+}
+
+/** Work-level summary shown above chapter 1 on multi-chapter works. */
+export function extractWorkPrefaceSummaryHtml(doc: Document): string {
+  for (const el of Array.from(doc.querySelectorAll(".preface .summary .userstuff, .summary.module .userstuff"))) {
+    if (!isWorkPrefaceSummary(el)) continue;
+    if (el.innerHTML?.trim()) return el.innerHTML.trim();
+  }
+  return "";
+}
+
 /** Prefer the article body; never use summary/notes/end-notes userstuff. */
 export function extractChapterBodyHtml(chapterBlock: Element): string {
   const article = chapterBlock.querySelector(
     ":scope > div.userstuff[role='article'], :scope > .userstuff[role='article'], div.userstuff.module[role='article']",
   );
-  if (article?.innerHTML?.trim()) return article.innerHTML;
+  let html = "";
+  if (article?.innerHTML?.trim()) {
+    html = article.innerHTML;
+  } else {
+    for (const el of Array.from(chapterBlock.querySelectorAll(".userstuff"))) {
+      if (el.closest(".summary, .notes, .end.notes, .chapter.preface, .preface, .afterword")) continue;
+      if (el.innerHTML?.trim()) {
+        html = el.innerHTML;
+        break;
+      }
+    }
+  }
+  return stripLandmarkHeadings(html);
+}
 
-  // Single-chapter / older markup: direct child userstuff that is not inside preface modules
-  for (const el of Array.from(chapterBlock.querySelectorAll(".userstuff"))) {
-    if (el.closest(".summary, .notes, .end.notes, .chapter.preface, .preface")) continue;
-    if (el.innerHTML?.trim()) return el.innerHTML;
+/** Drop AO3 "Chapter Text" landmarks that full-work view injects into each article. */
+export function stripLandmarkHeadings(html: string): string {
+  return html
+    .replace(/<h[1-6][^>]*class="[^"]*landmark[^"]*"[^>]*>[\s\S]*?<\/h[1-6]>/gi, "")
+    .replace(/<h[1-6][^>]*id="work"[^>]*>[\s\S]*?<\/h[1-6]>/gi, "")
+    .trim();
+}
+
+/**
+ * Chapter preface summary HTML only (not notes, not article body).
+ * For chapter-1 with an empty chapter summary, falls back to the work preface summary.
+ */
+export function extractChapterSummaryHtml(chapterBlock: Element, doc?: Document): string {
+  const summary = chapterBlock.querySelector(
+    ".chapter.preface .summary .userstuff, :scope > .preface .summary .userstuff, .summary.module .userstuff",
+  );
+  // Prefer a summary that lives inside this chapter (not a stray work summary nested oddly)
+  if (summary?.innerHTML?.trim() && summary.closest("div.chapter[id^='chapter-']") === chapterBlock) {
+    return summary.innerHTML.trim();
+  }
+  // Broader in-chapter match
+  for (const el of Array.from(chapterBlock.querySelectorAll(".summary .userstuff"))) {
+    if (el.closest(".notes, .end.notes")) continue;
+    if (el.innerHTML?.trim()) return el.innerHTML.trim();
+  }
+
+  const id = chapterBlock.getAttribute("id") || "";
+  const isFirst = /^chapter-1$/i.test(id);
+  if (isFirst && doc) {
+    return extractWorkPrefaceSummaryHtml(doc);
   }
   return "";
 }
 
-/** Chapter preface summary HTML only (not notes, not article body). */
-export function extractChapterSummaryHtml(chapterBlock: Element): string {
-  const summary = chapterBlock.querySelector(
-    ".chapter.preface .summary .userstuff, .preface .summary .userstuff, .summary.module .userstuff, .summary .userstuff",
+/** Start-of-chapter author notes (preface notes, not end notes). */
+export function extractChapterNotesBeforeHtml(chapterBlock: Element): string {
+  for (const el of Array.from(
+    chapterBlock.querySelectorAll(
+      ".chapter.preface .notes.module .userstuff, .preface .notes.module .userstuff, .notes.module .userstuff",
+    ),
+  )) {
+    if (el.closest(".end.notes, .afterword")) continue;
+    if (!el.closest(".chapter.preface, .preface") && el.closest(".afterword")) continue;
+    // Must be in preface / before article
+    const inPreface = Boolean(el.closest(".chapter.preface, :scope > .preface, .preface.group"));
+    const inEnd = Boolean(el.closest(".end.notes, .afterword"));
+    if (inEnd) continue;
+    if (inPreface || el.closest(".notes.module:not(.end)")) {
+      if (el.innerHTML?.trim()) return el.innerHTML.trim();
+    }
+  }
+  // Explicit preface-only pass
+  const prefaceNotes = chapterBlock.querySelector(
+    ".chapter.preface .notes.module:not(.end) .userstuff, .chapter.preface .notes:not(.end) .userstuff",
   );
-  return summary?.innerHTML?.trim() || "";
+  return prefaceNotes?.innerHTML?.trim() || "";
+}
+
+/** End-of-chapter author notes. */
+export function extractChapterNotesAfterHtml(chapterBlock: Element): string {
+  const endNotes = chapterBlock.querySelector(
+    ".end.notes .userstuff, .chapter.afterword .notes .userstuff, .afterword .userstuff, [id$='_endnotes'] .userstuff",
+  );
+  return endNotes?.innerHTML?.trim() || "";
 }
 
 export function extractChapterTitle(chapterBlock: Element, fallback: string): string {
@@ -52,7 +134,7 @@ function primaryChapterBlock(doc: Document): Element | null {
   const blocks = selectChapterBlocks(doc);
   if (blocks.length === 1) return blocks[0];
   if (blocks.length > 1) return null;
-  return doc.querySelector("#chapters, #workskin");
+  return null;
 }
 
 /** Body for a single-chapter (or current-chapter) document. */
@@ -63,35 +145,50 @@ export function extractDocumentChapterBody(doc: Document): string {
     if (html.trim()) return html;
   }
   if (blocks.length > 1) {
-    // Should not be used for multi-chapter single extraction; caller should map blocks.
     return "";
   }
 
   const article = doc.querySelector(
     "#chapters > div.userstuff[role='article'], #chapters .userstuff[role='article'], #workskin .userstuff[role='article']",
   );
-  if (article?.innerHTML?.trim()) {
-    // Avoid grabbing a preface summary that also has role issues — skip if inside summary
-    if (!article.closest(".summary, .notes")) return article.innerHTML;
+  if (article?.innerHTML?.trim() && !article.closest(".summary, .notes")) {
+    return stripLandmarkHeadings(article.innerHTML);
   }
 
   for (const el of Array.from(doc.querySelectorAll("#chapters .userstuff, #workskin .userstuff"))) {
-    if (el.closest(".summary, .notes, .end.notes, .chapter.preface, .preface, .work.meta")) continue;
-    if (el.innerHTML?.trim()) return el.innerHTML;
+    if (el.closest(".summary, .notes, .end.notes, .chapter.preface, .preface, .work.meta, .afterword")) continue;
+    if (el.innerHTML?.trim()) return stripLandmarkHeadings(el.innerHTML);
   }
   return "";
 }
 
 export function extractDocumentChapterSummary(doc: Document): string {
   const block = primaryChapterBlock(doc);
-  if (!block) return "";
-  if (block.id?.startsWith("chapter-") || block.matches?.("div.chapter")) {
-    return extractChapterSummaryHtml(block);
+  if (block) return extractChapterSummaryHtml(block, doc);
+
+  // Single-chapter page without chapter-N wrapper: try chapter preface then work preface
+  for (const el of Array.from(doc.querySelectorAll("#chapters .summary .userstuff, .chapter.preface .summary .userstuff"))) {
+    if (el.innerHTML?.trim()) return el.innerHTML.trim();
   }
-  const summary = doc.querySelector(
-    "#chapters .chapter.preface .summary .userstuff, #chapters .summary.module .userstuff, .chapter.preface .summary .userstuff",
+  return extractWorkPrefaceSummaryHtml(doc);
+}
+
+export function extractDocumentChapterNotesBefore(doc: Document): string {
+  const block = primaryChapterBlock(doc);
+  if (block) return extractChapterNotesBeforeHtml(block);
+  const notes = doc.querySelector(
+    "#chapters .chapter.preface .notes.module:not(.end) .userstuff, .chapter.preface .notes:not(.end) .userstuff",
   );
-  return summary?.innerHTML?.trim() || "";
+  return notes?.innerHTML?.trim() || "";
+}
+
+export function extractDocumentChapterNotesAfter(doc: Document): string {
+  const block = primaryChapterBlock(doc);
+  if (block) return extractChapterNotesAfterHtml(block);
+  const notes = doc.querySelector(
+    "#chapters .end.notes .userstuff, .chapter.afterword .userstuff, [id$='_endnotes'] .userstuff",
+  );
+  return notes?.innerHTML?.trim() || "";
 }
 
 export interface ParsedFullWorkChapter {
@@ -99,6 +196,8 @@ export interface ParsedFullWorkChapter {
   title: string;
   html: string;
   summaryHtml: string;
+  notesBeforeHtml: string;
+  notesAfterHtml: string;
   chapterDomId: string;
 }
 
@@ -111,7 +210,9 @@ export function parseFullWorkChapters(doc: Document): ParsedFullWorkChapter[] {
       index,
       title: extractChapterTitle(block, `Chapter ${index}`),
       html: extractChapterBodyHtml(block),
-      summaryHtml: extractChapterSummaryHtml(block),
+      summaryHtml: extractChapterSummaryHtml(block, doc),
+      notesBeforeHtml: extractChapterNotesBeforeHtml(block),
+      notesAfterHtml: extractChapterNotesAfterHtml(block),
       chapterDomId: id,
     };
   });

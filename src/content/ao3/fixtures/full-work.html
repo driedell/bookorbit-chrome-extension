@@ -2,6 +2,23 @@
 <html>
   <body>
     <div id="workskin">
+      <!-- Work-level preface: AO3 shows this above chapter 1; ch1 often has no per-chapter summary -->
+      <div class="preface group">
+        <h2 class="title heading">Example Work</h2>
+        <div class="summary module">
+          <h3 class="heading">Summary:</h3>
+          <blockquote class="userstuff">
+            <p>WORK_LEVEL_SUMMARY for chapter one.</p>
+          </blockquote>
+        </div>
+        <div class="notes module">
+          <h3 class="heading">Notes:</h3>
+          <blockquote class="userstuff">
+            <p>WORK_LEVEL_NOTES should not become chapter notes.</p>
+          </blockquote>
+        </div>
+      </div>
+
       <div id="chapters">
         <h3 class="landmark heading" id="work">Chapter Text</h3>
 
@@ -11,16 +28,25 @@
               <a href="/works/1/chapters/101">Chapter 1</a>
             </h3>
             <!-- only display byline if different from the main byline -->
-            <div class="summary module">
-              <h3 class="heading">Summary:</h3>
+            <div class="notes module">
+              <h3 class="heading">Notes:</h3>
               <blockquote class="userstuff">
-                <p>Potions class summary only.</p>
+                <p>CH1_START_NOTES before the body.</p>
               </blockquote>
             </div>
           </div>
+          <h3 class="landmark heading" id="work">Chapter Text</h3>
           <div class="userstuff module" role="article">
             <p>REAL_BODY_CHAPTER_ONE starts here with plenty of story text.</p>
             <p>More chapter one paragraphs that should appear in the EPUB.</p>
+          </div>
+          <div class="chapter afterword group">
+            <div id="chapter_1_endnotes" class="end notes module">
+              <h3 class="heading">Notes:</h3>
+              <blockquote class="userstuff">
+                <p>CH1_END_NOTES after the body.</p>
+              </blockquote>
+            </div>
           </div>
         </div>
 
