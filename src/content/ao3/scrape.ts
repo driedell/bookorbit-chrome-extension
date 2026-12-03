@@ -42,12 +42,18 @@ function parseWordCount(doc: Document): number | undefined {
 
 /**
  * AO3 completion from Chapters `current/total` (e.g. 5/5, 3/?, 1/1).
- * Falls back to Status: Completed when chapter counts are missing.
+ *
+ * Important: only read `dd.chapters` / `dd.status`. Broad `.chapters` selectors match
+ * `dt.chapters` ("Chapters:") first in document order and hide the real counts.
+ *
+ * Completed works often use `<dt class="status">Completed:</dt><dd>YYYY-MM-DD</dd>`.
  */
 export function parseComplete(doc: Document): boolean | undefined {
-  const chaptersDd = doc.querySelector(
-    "dl.stats dd.chapters, dl.stats .chapters, .stats dd.chapters, .stats .chapters",
-  );
+  const chaptersDd =
+    doc.querySelector("dl.stats dd.chapters") ||
+    doc.querySelector("dd.stats dl.stats dd.chapters") ||
+    doc.querySelector(".work.meta dd.chapters") ||
+    doc.querySelector("dd.chapters");
   const raw = textContent(chaptersDd).replace(/,/g, "");
   if (raw) {
     // Allow nested links ("<a>5</a>/5" → "5/5"); do not require whole-string match.
@@ -58,11 +64,20 @@ export function parseComplete(doc: Document): boolean | undefined {
     }
   }
 
-  const statusDd = doc.querySelector(
-    "dl.stats dd.status, dl.stats .status, .stats dd.status, .stats .status",
-  );
-  const status = textContent(statusDd);
-  if (/^completed$/i.test(status)) return true;
+  // Finished works label the date row as "Completed:" (dd holds the date, not the word).
+  const statusDt =
+    doc.querySelector("dl.stats dt.status") ||
+    doc.querySelector("dd.stats dl.stats dt.status") ||
+    doc.querySelector(".work.meta dt.status") ||
+    doc.querySelector("dt.status");
+  if (/^completed:?$/i.test(textContent(statusDt))) return true;
+
+  const statusDd =
+    doc.querySelector("dl.stats dd.status") ||
+    doc.querySelector("dd.stats dl.stats dd.status") ||
+    doc.querySelector(".work.meta dd.status") ||
+    doc.querySelector("dd.status");
+  if (/^completed$/i.test(textContent(statusDd))) return true;
   return undefined;
 }
 
@@ -243,6 +258,10 @@ export async function scrapeWorkWithChaptersFromDocument(
       // Full-work HTML includes the work preface even when we opened a later chapter.
       if (!snapshot.summary.trim()) {
         snapshot.summary = extractWorkPrefaceSummaryText(fullDoc);
+      }
+      if (typeof snapshot.complete !== "boolean") {
+        const fromFull = parseComplete(fullDoc);
+        if (typeof fromFull === "boolean") snapshot.complete = fromFull;
       }
       const parsed = parseFullWorkChapters(fullDoc);
       const withBodies = parsed.filter((c) => c.html.trim());

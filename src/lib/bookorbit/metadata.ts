@@ -148,9 +148,23 @@ export function mapWorkToMetadata(
       type: "boolean",
     });
     if (completeField) {
-      customMetadata.push({ fieldId: completeField.id, value: work.complete });
+      // BookOrbit boolean custom fields require a JSON boolean (not "true"/"yes").
+      customMetadata.push({ fieldId: completeField.id, value: work.complete === true });
     } else {
-      warnings.push("Complete custom field not found; completion status was not written.");
+      const wrongType = fields.find(
+        (f) =>
+          !f.archivedAt &&
+          f.enabledLibraryIds.includes(libraryId) &&
+          ["complete", "completed"].includes(f.label.toLowerCase()) &&
+          f.type !== "boolean",
+      );
+      if (wrongType) {
+        warnings.push(
+          `Complete field “${wrongType.label}” is type ${wrongType.type}, not boolean/checkbox; completion was not written.`,
+        );
+      } else {
+        warnings.push("Complete custom field not found; completion status was not written.");
+      }
     }
   }
 
