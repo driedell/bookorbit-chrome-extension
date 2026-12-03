@@ -100,6 +100,22 @@ export class BookOrbitClient {
     return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
   }
 
+  private async queryLibrary(
+    libraryId: number,
+    filter: unknown,
+    size = 10,
+  ): Promise<BooksPage> {
+    return this.request<BooksPage>(`/libraries/${libraryId}/books`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filter,
+        sort: [{ field: "title", dir: "asc" }],
+        pagination: { page: 0, size },
+      }),
+    });
+  }
+
   /**
    * Find books in a library whose custom field matches a URL exactly.
    * Uses POST /libraries/:id/books (KeyReadSafe — works with API keys).
@@ -109,25 +125,32 @@ export class BookOrbitClient {
     fieldId: number,
     url: string,
   ): Promise<BooksPage> {
-    return this.request<BooksPage>(`/libraries/${libraryId}/books`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filter: {
-          type: "group",
-          join: "AND",
-          rules: [
-            {
-              type: "rule",
-              field: `custom:${fieldId}`,
-              operator: "eq",
-              value: url,
-            },
-          ],
+    return this.queryLibrary(libraryId, {
+      type: "group",
+      join: "AND",
+      rules: [
+        {
+          type: "rule",
+          field: `custom:${fieldId}`,
+          operator: "eq",
+          value: url,
         },
-        sort: [{ field: "title", dir: "asc" }],
-        pagination: { page: 0, size: 10 },
-      }),
+      ],
+    });
+  }
+
+  async findBooksByTitle(libraryId: number, title: string): Promise<BooksPage> {
+    return this.queryLibrary(libraryId, {
+      type: "group",
+      join: "AND",
+      rules: [
+        {
+          type: "rule",
+          field: "title",
+          operator: "eq",
+          value: title,
+        },
+      ],
     });
   }
 

@@ -4,6 +4,10 @@ import type { CustomMetadataFieldSummary, UpdateBookMetadataDto } from "./types"
 /** Libraries need a Link-typed custom field with this display name for source URL. */
 export const LINK_FIELD_LABEL = "Link";
 
+/** BookOrbit UpdateBookMetadataDto.seriesIndex pattern. */
+export const SERIES_INDEX_PATTERN = /^\d+(?:\.\d+)?$/;
+const SERIES_INDEX_MAX_LENGTH = 20;
+
 export interface MetadataMapResult {
   dto: UpdateBookMetadataDto;
   warnings: string[];
@@ -20,6 +24,15 @@ function parsePublishedDate(raw?: string): { publishedDate?: string; publishedYe
   const yearOnly = iso.match(/^(\d{4})$/);
   if (yearOnly) return { publishedYear: Number(yearOnly[1]) };
   return {};
+}
+
+/** Only emit a short numeric label string; never free text or raw numbers. */
+export function sanitizeSeriesIndex(value: unknown): string | undefined {
+  if (value == null || value === "") return undefined;
+  const s = String(value).trim();
+  if (s.length === 0 || s.length > SERIES_INDEX_MAX_LENGTH) return undefined;
+  if (!SERIES_INDEX_PATTERN.test(s)) return undefined;
+  return s;
 }
 
 function findField(
@@ -93,14 +106,19 @@ export function mapWorkToMetadata(
     warnings.push("Rating custom field not found; rating was not written.");
   }
 
+  const seriesIndex = sanitizeSeriesIndex(work.seriesIndex);
+  if (work.seriesIndex != null && work.seriesIndex !== "" && seriesIndex == null) {
+    warnings.push(`Omitted seriesIndex "${String(work.seriesIndex)}" (must be a numeric label like "1" or "1.5").`);
+  }
+
   const dto: UpdateBookMetadataDto = {
     title: work.title,
     authors: work.authors.length ? work.authors : ["Unknown"],
     description: work.summary || undefined,
     language: work.language || undefined,
     tags: work.tags.length ? work.tags : undefined,
-    seriesName: work.seriesName,
-    seriesIndex: work.seriesIndex,
+    seriesName: work.seriesName || undefined,
+    seriesIndex,
     publishedDate: dates.publishedDate,
     publishedYear: dates.publishedYear,
     customMetadata: customMetadata.length ? customMetadata : undefined,

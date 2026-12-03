@@ -27,7 +27,8 @@ export interface WorkSnapshot {
   warnings: string[];
   rating?: string;
   seriesName?: string;
-  seriesIndex?: number;
+  /** Numeric series position label (e.g. "1" or "1.5"); free text is omitted at metadata map time. */
+  seriesIndex?: string;
   publishedAt?: string;
   updatedAt?: string;
   wordCount?: number;

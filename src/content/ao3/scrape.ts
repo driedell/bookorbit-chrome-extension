@@ -39,16 +39,17 @@ function parseComplete(): boolean | undefined {
   return m[1] === m[2];
 }
 
-function parseSeries(): { seriesName?: string; seriesIndex?: number } {
+function parseSeries(): { seriesName?: string; seriesIndex?: string } {
   const dd = metaDd("series");
   if (!dd) return {};
   const link = dd.querySelector("a");
   const seriesName = textContent(link) || undefined;
   const positionText = textContent(dd);
-  const m = positionText.match(/Part\s+(\d+)/i);
+  // BookOrbit seriesIndex is a numeric label string only (e.g. "3" or "1.5").
+  const m = positionText.match(/Part\s+(\d+(?:\.\d+)?)\b/i);
   return {
     seriesName,
-    seriesIndex: m ? Number(m[1]) : undefined,
+    seriesIndex: m?.[1],
   };
 }
 

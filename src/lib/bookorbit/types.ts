@@ -103,7 +103,8 @@ export interface UpdateBookMetadataDto {
   tags?: string[];
   genres?: string[];
   seriesName?: string | null;
-  seriesIndex?: number | null;
+  /** Must match /^\d+(?:\.\d+)?$/ as a string when set. */
+  seriesIndex?: string | null;
   publishedDate?: string | null;
   publishedYear?: number | null;
   customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;

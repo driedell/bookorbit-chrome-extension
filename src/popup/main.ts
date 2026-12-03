@@ -229,12 +229,17 @@ sendBtn.addEventListener("click", () => {
       bookIdEl.textContent = String(result.bookId);
       const notes = [
         result.overwritten ? "Updated existing book (matched Link URL)." : "",
+        result.metadataFailed ? "EPUB uploaded, but metadata update failed — see details below." : "",
         ...(snapshot.scrapeWarnings || []),
         ...result.metadataWarnings,
       ].filter(Boolean);
       metaWarningsEl.textContent = notes.join(" ") || "";
       show(successEl);
-      statusEl.textContent = result.overwritten ? "Updated existing book." : "Done.";
+      statusEl.textContent = result.metadataFailed
+        ? "Uploaded; metadata incomplete."
+        : result.overwritten
+          ? "Updated existing book."
+          : "Done.";
     } catch (err) {
       hide(progressEl);
       setError(err instanceof Error ? err.message : String(err));

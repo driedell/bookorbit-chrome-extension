@@ -20,6 +20,111 @@ export interface SendSuccess {
   filename: string;
   metadataWarnings: string[];
   overwritten: boolean;
+  /** True when EPUB landed but metadata PATCH failed. */
+  metadataFailed?: boolean;
+}
+
+async function resolveExistingBookId(
+  client: BookOrbitClient,
+  libraryId: number,
+  work: WorkSnapshot,
+  linkFieldId: number | undefined,
+  warnings: string[],
+): Promise<number | null> {
+  if (linkFieldId) {
+    try {
+      const page = await client.findBooksByCustomUrl(libraryId, linkFieldId, work.sourceUrl);
+      if (page.items[0]?.id != null) return page.items[0].id;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      warnings.push(`Could not search by Link URL (${msg}).`);
+    }
+  } else {
+    warnings.push(
+      `No "${LINK_FIELD_LABEL}" field — cannot detect duplicates by Link.`,
+    );
+  }
+  return null;
+}
+
+async function resolveExistingBookIdFallback(
+  client: BookOrbitClient,
+  libraryId: number,
+  work: WorkSnapshot,
+  linkFieldId: number | undefined,
+  warnings: string[],
+): Promise<number | null> {
+  const byLink = await resolveExistingBookId(client, libraryId, work, linkFieldId, warnings);
+  if (byLink != null) return byLink;
+
+  // After a prior upload whose metadata PATCH failed, Link may be empty — try exact title.
+  try {
+    const page = await client.findBooksByTitle(libraryId, work.title);
+    if (page.items.length === 1) return page.items[0].id;
+    if (page.items.length > 1) {
+      warnings.push(
+        `Upload conflict: ${page.items.length} books share title "${work.title}"; could not pick one to overwrite.`,
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    warnings.push(`Title lookup after conflict failed (${msg}).`);
+  }
+  return null;
+}
+
+async function overwriteExisting(
+  client: BookOrbitClient,
+  existingBookId: number,
+  libraryId: number,
+  folderId: number | null | undefined,
+  epub: { blob: Blob; filename: string },
+  organizationMode: "book_per_file" | "book_per_folder",
+  hasDelete: boolean,
+  warnings: string[],
+  onProgress?: ProgressFn,
+): Promise<{ bookId: number; overwritten: boolean }> {
+  if (!hasDelete) {
+    throw new Error(
+      `A book with this Link already exists (bookId ${existingBookId}). ` +
+        `Overwrite needs API key permission ${REQUIRED_DELETE_PERMISSION} to replace the EPUB. ` +
+        `Add that permission, or delete the existing book manually.`,
+    );
+  }
+
+  onProgress?.("upload", "Overwriting existing book…", 60);
+  if (organizationMode === "book_per_file") {
+    onProgress?.("upload", "Removing previous book (book_per_file)…", 62);
+    try {
+      await client.deleteBooks([existingBookId]);
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && err.status === 403) {
+        throw new Error(
+          `Cannot overwrite: API key needs ${REQUIRED_DELETE_PERMISSION} (book_per_file library).`,
+        );
+      }
+      throw err;
+    }
+    const upload = await client.uploadToLibrary(
+      libraryId,
+      epub.blob,
+      epub.filename,
+      folderId,
+      (detail) => onProgress?.("upload", detail, 70),
+    );
+    warnings.push(
+      "book_per_file library: previous book was deleted and re-created (reading progress for that bookId was not preserved).",
+    );
+    return { bookId: upload.bookId, overwritten: true };
+  }
+
+  const replaced = await client.replaceBookEpub(
+    existingBookId,
+    epub.blob,
+    epub.filename,
+    (detail) => onProgress?.("upload", detail, 70),
+  );
+  return { bookId: replaced.bookId, overwritten: true };
 }
 
 export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuccess> {
@@ -54,21 +159,14 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   const mapped = mapWorkToMetadata(work, libraryId, fields);
   const linkFieldId = mapped.linkFieldId;
 
-  let existingBookId: number | null = null;
-  if (linkFieldId) {
-    onProgress?.("lookup", "Checking for existing book with this Link…", 25);
-    try {
-      const page = await client.findBooksByCustomUrl(libraryId, linkFieldId, work.sourceUrl);
-      existingBookId = page.items[0]?.id ?? null;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      mapped.warnings.push(`Could not search for existing Link URL (${msg}). Uploading as new.`);
-    }
-  } else {
-    mapped.warnings.push(
-      `No "${LINK_FIELD_LABEL}" field — cannot detect duplicates for overwrite. Uploading as new.`,
-    );
-  }
+  onProgress?.("lookup", "Checking for existing book with this Link…", 25);
+  let existingBookId = await resolveExistingBookId(
+    client,
+    libraryId,
+    work,
+    linkFieldId,
+    mapped.warnings,
+  );
 
   onProgress?.("epub", "Building EPUB…", 40);
   const epub = await buildEpub(work);
@@ -81,28 +179,22 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   let overwritten = false;
 
   if (existingBookId != null) {
-    if (!hasDelete) {
-      throw new Error(
-        `A book with this Link already exists (bookId ${existingBookId}). ` +
-          `Overwrite needs API key permission ${REQUIRED_DELETE_PERMISSION} to replace the EPUB. ` +
-          `Add that permission, or delete the existing book manually.`,
-      );
-    }
-
-    onProgress?.("upload", "Overwriting existing book…", 60);
-    if (organizationMode === "book_per_file") {
-      // Cannot attach a second file; delete the book record then create fresh.
-      onProgress?.("upload", "Removing previous book (book_per_file)…", 62);
-      try {
-        await client.deleteBooks([existingBookId]);
-      } catch (err) {
-        if (err instanceof BookOrbitApiError && err.status === 403) {
-          throw new Error(
-            `Cannot overwrite: API key needs ${REQUIRED_DELETE_PERMISSION} (book_per_file library).`,
-          );
-        }
-        throw err;
-      }
+    const result = await overwriteExisting(
+      client,
+      existingBookId,
+      libraryId,
+      folderId,
+      epub,
+      organizationMode,
+      hasDelete,
+      mapped.warnings,
+      onProgress,
+    );
+    bookId = result.bookId;
+    overwritten = result.overwritten;
+  } else {
+    onProgress?.("upload", "Uploading to BookOrbit…", 60);
+    try {
       const upload = await client.uploadToLibrary(
         libraryId,
         epub.blob,
@@ -111,42 +203,71 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
         (detail) => onProgress?.("upload", detail, 70),
       );
       bookId = upload.bookId;
-      overwritten = true;
-      mapped.warnings.push(
-        "book_per_file library: previous book was deleted and re-created (reading progress for that bookId was not preserved).",
-      );
-    } else {
-      const replaced = await client.replaceBookEpub(
-        existingBookId,
-        epub.blob,
-        epub.filename,
-        (detail) => onProgress?.("upload", detail, 70),
-      );
-      bookId = replaced.bookId;
-      overwritten = true;
+    } catch (err) {
+      // Destination/hash conflict when Link lookup missed (e.g. prior metadata PATCH failed).
+      if (err instanceof BookOrbitApiError && err.status === 409) {
+        onProgress?.("lookup", "Upload conflict — looking up existing book…", 65);
+        existingBookId = await resolveExistingBookIdFallback(
+          client,
+          libraryId,
+          work,
+          linkFieldId,
+          mapped.warnings,
+        );
+        if (existingBookId == null) {
+          throw new Error(
+            `Upload conflict (409): a file/book already exists but could not be matched by Link or title. ` +
+              `${err.message}`,
+          );
+        }
+        const result = await overwriteExisting(
+          client,
+          existingBookId,
+          libraryId,
+          folderId,
+          epub,
+          organizationMode,
+          hasDelete,
+          mapped.warnings,
+          onProgress,
+        );
+        bookId = result.bookId;
+        overwritten = result.overwritten;
+        mapped.warnings.push("Recovered from upload 409 by overwriting the matched existing book.");
+      } else {
+        throw err;
+      }
     }
-  } else {
-    onProgress?.("upload", "Uploading to BookOrbit…", 60);
-    const upload = await client.uploadToLibrary(
-      libraryId,
-      epub.blob,
-      epub.filename,
-      folderId,
-      (detail) => onProgress?.("upload", detail, 70),
-    );
-    bookId = upload.bookId;
   }
 
   onProgress?.("metadata", "Applying metadata…", 85);
-  await client.patchMetadata(bookId, mapped.dto);
+  let metadataFailed = false;
+  try {
+    await client.patchMetadata(bookId, mapped.dto);
+  } catch (err) {
+    metadataFailed = true;
+    const msg = err instanceof Error ? err.message : String(err);
+    mapped.warnings.push(
+      `Book uploaded (bookId ${bookId}) but metadata update failed: ${msg}`,
+    );
+  }
 
   await saveSettings({ lastLibraryId: libraryId, lastFolderId: folderId ?? null });
 
-  onProgress?.("done", overwritten ? `Book ${bookId} overwritten` : `Book ${bookId} created`, 100);
+  onProgress?.(
+    "done",
+    metadataFailed
+      ? `Book ${bookId} uploaded; metadata incomplete`
+      : overwritten
+        ? `Book ${bookId} overwritten`
+        : `Book ${bookId} created`,
+    100,
+  );
   return {
     bookId,
     filename: epub.filename,
     metadataWarnings: mapped.warnings,
     overwritten,
+    metadataFailed,
   };
 }

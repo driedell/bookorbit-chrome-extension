@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkSnapshot } from "../sites/types";
-import { LINK_FIELD_LABEL, mapWorkToMetadata } from "./metadata";
+import { LINK_FIELD_LABEL, mapWorkToMetadata, sanitizeSeriesIndex } from "./metadata";
 import type { CustomMetadataFieldSummary } from "./types";
 
 const work: WorkSnapshot = {
@@ -62,5 +62,21 @@ describe("mapWorkToMetadata", () => {
     const { warnings, dto } = mapWorkToMetadata(work, 1, []);
     expect(warnings[0]).toContain(LINK_FIELD_LABEL);
     expect(dto.customMetadata).toBeUndefined();
+  });
+
+  it("emits seriesIndex only as a short numeric string", () => {
+    expect(sanitizeSeriesIndex(3)).toBe("3");
+    expect(sanitizeSeriesIndex("1.5")).toBe("1.5");
+    expect(sanitizeSeriesIndex("Part 3 of Foo")).toBeUndefined();
+    expect(sanitizeSeriesIndex("1e2")).toBeUndefined();
+    expect(sanitizeSeriesIndex("")).toBeUndefined();
+
+    const withSeries = { ...work, seriesName: "Foo", seriesIndex: "2" };
+    expect(mapWorkToMetadata(withSeries, 1, fields).dto.seriesIndex).toBe("2");
+
+    const badSeries = { ...work, seriesName: "Foo", seriesIndex: "not-a-number" as unknown as string };
+    const mapped = mapWorkToMetadata(badSeries, 1, fields);
+    expect(mapped.dto.seriesIndex).toBeUndefined();
+    expect(mapped.warnings.some((w) => w.includes("Omitted seriesIndex"))).toBe(true);
   });
 });
