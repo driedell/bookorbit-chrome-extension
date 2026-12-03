@@ -15,11 +15,14 @@ describe("detectWorkPage", () => {
   it("detects Wattpad story and part pages", () => {
     expect(detectWorkPage("https://www.wattpad.com/story/12345-hello")?.source).toBe("wattpad");
     expect(detectWorkPage("https://www.wattpad.com/98765-chapter-one")?.source).toBe("wattpad");
+    expect(detectWorkPage("https://www.wattpad.com/1667688095")?.source).toBe("wattpad");
   });
 
   it("rejects unrelated pages", () => {
     expect(detectWorkPage("https://www.wattpad.com/home")).toBeNull();
+    expect(detectWorkPage("https://www.wattpad.com/user/foo")).toBeNull();
     expect(detectWorkPage("https://www.fanfiction.net/")).toBeNull();
     expect(detectWorkPage("https://example.com")).toBeNull();
   });
 });
+

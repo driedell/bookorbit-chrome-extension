@@ -27,7 +27,16 @@ describe("canonicalWorkUrl", () => {
     expect(canonicalWorkUrl("wattpad", "https://www.wattpad.com/story/555-hello")).toBe(
       "https://www.wattpad.com/story/555",
     );
+    // Part URL alone cannot invent story id — externalId (from scraper resolve) is required.
+    expect(
+      canonicalWorkUrl(
+        "wattpad",
+        "https://www.wattpad.com/1667688095-my-father-must-never-hear-about-this-salutations",
+        "418462564",
+      ),
+    ).toBe("https://www.wattpad.com/story/418462564");
   });
+
 });
 
 describe("withCanonicalSourceUrl", () => {

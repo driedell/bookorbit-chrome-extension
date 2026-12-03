@@ -2,6 +2,12 @@ import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
+  parseWattpadPath,
+  storyIdFromDomLinks,
+  storyIdFromPartApi,
+  type WattpadPartParentFields,
+} from "./resolve";
+import {
   normalizeWattpadPartHtml,
   resolveWattpadTextUrl,
   storytextUrlForPart,
@@ -57,15 +63,13 @@ function partUrl(part: WattpadPart): string {
 }
 
 function storyIdFromPath(): string | null {
-  const story = location.pathname.match(/^\/story\/(\d+)/);
-  if (story) return story[1];
-  return null;
+  const parsed = parseWattpadPath(location.pathname);
+  return parsed.kind === "story" ? parsed.id : null;
 }
 
 function partIdFromPath(): string | null {
-  const part = location.pathname.match(/^\/(\d+)/);
-  if (part && !location.pathname.startsWith("/story/")) return part[1];
-  return null;
+  const parsed = parseWattpadPath(location.pathname);
+  return parsed.kind === "part" ? parsed.id : null;
 }
 
 function logWattpad(message: string, extra?: unknown): void {
@@ -121,17 +125,33 @@ async function resolveStoryId(): Promise<string> {
   const partId = partIdFromPath();
   if (partId) {
     try {
-      const part = await fetchJson<{ group_id?: number; groupId?: number }>(
-        `https://www.wattpad.com/api/v3/story_parts/${partId}?fields=${encodeURIComponent("id,group_id")}`,
+      // Wattpad ignores snake_case `group_id` in fields — use groupId / group(id).
+      const part = await fetchJson<WattpadPartParentFields>(
+        `https://www.wattpad.com/api/v3/story_parts/${partId}?fields=${encodeURIComponent(
+          "id,groupId,group(id,title,url)",
+        )}`,
       );
-      const gid = part.group_id ?? part.groupId;
-      if (gid) return String(gid);
-    } catch {
-      // fall through to DOM
+      const gid = storyIdFromPartApi(part);
+      if (gid) {
+        logWattpad(`Resolved parent story ${gid} from part ${partId}`);
+        return gid;
+      }
+      logWattpad(`Part ${partId} API returned no groupId`, part);
+    } catch (err) {
+      logWattpad(`Part→story API failed for ${partId}`, err instanceof Error ? err.message : err);
     }
-    const link = document.querySelector<HTMLAnchorElement>('a[href*="/story/"]');
-    const m = link?.href.match(/\/story\/(\d+)/);
-    if (m) return m[1];
+
+    const hrefs = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/story/"]')).map(
+      (a) => a.href,
+    );
+    const og = document.querySelector('meta[property="og:url"]')?.getAttribute("content");
+    if (og) hrefs.unshift(og);
+    const fromDom = storyIdFromDomLinks(location.pathname, hrefs);
+    if (fromDom) {
+      logWattpad(`Resolved parent story ${fromDom} from DOM slug match (part ${partId})`);
+      return fromDom;
+    }
+
     throw new Error(
       "On a Wattpad chapter page but could not resolve the parent story. Open the story page (/story/…) or log in and retry.",
     );

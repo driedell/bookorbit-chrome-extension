@@ -31,8 +31,9 @@ export function detectWorkPage(url: string | undefined): DetectedWorkPage | null
     if (/^\/story\/\d+/.test(u.pathname)) {
       return { source: "wattpad", label: "Wattpad" };
     }
-    // Individual part/chapter pages: /123456789-slug
-    if (/^\/\d+/.test(u.pathname) && !u.pathname.startsWith("/user/")) {
+    // Individual part/chapter pages: /{partId} or /{partId}-slug
+    // (same work as /story/{id} — scraper resolves parent story + all parts)
+    if (/^\/\d+(?:-|$)/.test(u.pathname)) {
       return { source: "wattpad", label: "Wattpad" };
     }
   }
