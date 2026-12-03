@@ -77,6 +77,8 @@ describe("mapWorkToMetadata", () => {
     const badSeries = { ...work, seriesName: "Foo", seriesIndex: "not-a-number" as unknown as string };
     const mapped = mapWorkToMetadata(badSeries, 1, fields);
     expect(mapped.dto.seriesIndex).toBeUndefined();
+    expect(mapped.dto.seriesName).toBeUndefined();
     expect(mapped.warnings.some((w) => w.includes("Omitted seriesIndex"))).toBe(true);
   });
 });
+

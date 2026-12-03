@@ -3,6 +3,7 @@ import {
   chapterProgressDetail,
   type ScrapeProgressFn,
 } from "../../lib/sites/scrape-progress";
+import { applySeriesMembership } from "../../lib/sites/series-membership";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   extractChapterTitle,
@@ -330,10 +331,23 @@ export async function scrapeSeriesWithWorks(
         },
         null,
       );
-      snap.seriesName = series.seriesName;
-      snap.seriesIndex = ref.seriesIndex;
-      snap.sourceUrl = canonicalWorkUrl(ref.workId);
-      works.push(withCanonicalSourceUrl(snap));
+      // Always stamp from the series listing — do not rely on per-work page series parse
+      // (works 2+ sometimes omit/blank Part N in fetched HTML; mutations can also be lost).
+      const stamped = applySeriesMembership(
+        withCanonicalSourceUrl({
+          ...snap,
+          sourceUrl: canonicalWorkUrl(ref.workId),
+          externalId: ref.workId,
+        }),
+        series.seriesName,
+        ref.seriesIndex,
+      );
+      if (!stamped.seriesName || !stamped.seriesIndex) {
+        throw new Error(
+          `Series membership missing after stamp for “${ref.title}” (index ${ref.seriesIndex}).`,
+        );
+      }
+      works.push(stamped);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`Failed on series work ${i + 1}/${total} (“${ref.title}”): ${msg}`);

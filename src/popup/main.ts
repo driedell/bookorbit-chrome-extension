@@ -3,6 +3,7 @@ import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
+import { applySeriesMembershipFromSnapshot } from "../lib/sites/series-membership";
 import type {
   ContentResponse,
   ExtensionMessage,
@@ -284,7 +285,14 @@ sendBtn.addEventListener("click", () => {
         let anyOverwrite = false;
 
         for (let i = 0; i < works.length; i++) {
-          const work = works[i];
+          // Re-stamp from series listing so every PATCH gets seriesName + seriesIndex
+          // (content-script payloads can drop fields under large multi-work responses).
+          const work = applySeriesMembershipFromSnapshot(works[i], seriesSnapshot!, i);
+          if (!work.seriesName || !work.seriesIndex) {
+            throw new Error(
+              `Refusing to upload “${work.title}” without seriesName/seriesIndex (series batch).`,
+            );
+          }
           const workBase = 50 + Math.round((i / works.length) * 50);
           progressText.textContent = `Uploading work ${i + 1}/${works.length}: ${work.title}`;
           barFill.style.width = `${workBase}%`;

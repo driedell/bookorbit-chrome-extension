@@ -110,6 +110,18 @@ export function mapWorkToMetadata(
   if (work.seriesIndex != null && work.seriesIndex !== "" && seriesIndex == null) {
     warnings.push(`Omitted seriesIndex "${String(work.seriesIndex)}" (must be a numeric label like "1" or "1.5").`);
   }
+  const seriesName = work.seriesName?.trim() || undefined;
+  // Keep series fields paired: never send a name without a valid index (or vice versa).
+  if (seriesName && !seriesIndex) {
+    warnings.push(
+      `Omitted seriesName "${seriesName}" because seriesIndex is missing or invalid.`,
+    );
+  }
+  if (seriesIndex && !seriesName) {
+    warnings.push(
+      `Omitted seriesIndex "${seriesIndex}" because seriesName is missing.`,
+    );
+  }
 
   const dto: UpdateBookMetadataDto = {
     title: work.title,
@@ -117,8 +129,8 @@ export function mapWorkToMetadata(
     description: work.summary || undefined,
     language: work.language || undefined,
     tags: work.tags.length ? work.tags : undefined,
-    seriesName: work.seriesName || undefined,
-    seriesIndex,
+    seriesName: seriesName && seriesIndex ? seriesName : undefined,
+    seriesIndex: seriesName && seriesIndex ? seriesIndex : undefined,
     publishedDate: dates.publishedDate,
     publishedYear: dates.publishedYear,
     customMetadata: customMetadata.length ? customMetadata : undefined,
