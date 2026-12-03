@@ -12,8 +12,11 @@ function chapterFilename(index: number): string {
   return `chapters/chapter-${String(index).padStart(4, "0")}.xhtml`;
 }
 
-function buildChapterXhtml(title: string, bodyHtml: string): string {
+function buildChapterXhtml(title: string, bodyHtml: string, summaryHtml?: string): string {
   const safeTitle = escapeXml(title);
+  const summary = summaryHtml?.trim()
+    ? `    <aside class="chapter-summary" epub:type="bridgehead">\n      ${sanitizeHtmlToXhtml(summaryHtml)}\n    </aside>\n`
+    : "";
   const body = sanitizeHtmlToXhtml(bodyHtml);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
@@ -26,7 +29,7 @@ function buildChapterXhtml(title: string, bodyHtml: string): string {
 <body>
   <section epub:type="chapter">
     <h1>${safeTitle}</h1>
-    ${body}
+${summary}    ${body}
   </section>
 </body>
 </html>`;
@@ -127,6 +130,13 @@ const STYLESHEET = `body {
   margin: 1em;
 }
 h1 { font-size: 1.4em; margin-bottom: 0.8em; }
+.chapter-summary {
+  font-style: italic;
+  margin: 0 0 1.2em;
+  padding-bottom: 0.8em;
+  border-bottom: 1px solid #ccc;
+}
+.chapter-summary p { margin: 0.4em 0; }
 p { margin: 0.6em 0; }
 `;
 
@@ -182,7 +192,7 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
   for (const ch of work.chapters) {
     oebps.file(
       chapterFilename(ch.index),
-      buildChapterXhtml(ch.title || `Chapter ${ch.index}`, ch.html || ""),
+      buildChapterXhtml(ch.title || `Chapter ${ch.index}`, ch.html || "", ch.summaryHtml),
     );
   }
 

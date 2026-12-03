@@ -42,6 +42,19 @@ describe("AO3 chapter DOM parsing", () => {
     expect(chapters[2].html).toContain("REAL_BODY_CHAPTER_THREE");
   });
 
+  it("extracts per-chapter summary HTML separately from the body", () => {
+    const doc = loadFixtureDoc();
+    const chapters = parseFullWorkChapters(doc);
+
+    expect(chapters[0].summaryHtml).toContain("Potions class summary only");
+    expect(chapters[0].summaryHtml).not.toContain("REAL_BODY_CHAPTER_ONE");
+
+    expect(chapters[1].summaryHtml).toContain("Chapter the next");
+    expect(chapters[1].summaryHtml).not.toContain("REAL_BODY_CHAPTER_TWO");
+
+    expect(chapters[2].summaryHtml).toBe("");
+  });
+
   it("does not use preface innerHTML as the body", () => {
     const doc = loadFixtureDoc();
     const preface = doc.querySelector("#chapter-1 .chapter.preface")!;

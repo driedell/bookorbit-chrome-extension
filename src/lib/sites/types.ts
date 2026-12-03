@@ -4,7 +4,10 @@ export interface WorkChapter {
   index: number;
   title: string;
   url: string;
+  /** Chapter story body HTML (never the summary). */
   html?: string;
+  /** Optional per-chapter summary HTML (AO3 chapter preface); placed between title and body in the EPUB. */
+  summaryHtml?: string;
 }
 
 export interface WorkSnapshot {

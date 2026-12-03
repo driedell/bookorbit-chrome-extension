@@ -21,6 +21,7 @@ const sampleWork: WorkSnapshot = {
       index: 1,
       title: "Beginning",
       url: "https://archiveofourown.org/works/123/chapters/1",
+      summaryHtml: "<p>Chapter summary blurb.</p>",
       html: "<p>Hello <em>world</em>.</p><script>alert(1)</script>",
     },
     {
@@ -66,5 +67,12 @@ describe("buildEpub", () => {
     const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
     expect(ch1).toContain("Hello");
     expect(ch1.toLowerCase()).not.toContain("<script");
+    expect(ch1).toContain('class="chapter-summary"');
+    expect(ch1).toContain("Chapter summary blurb");
+    expect(ch1.indexOf("Chapter summary blurb")).toBeLessThan(ch1.indexOf("Hello"));
+
+    const ch2 = await zip.file("OEBPS/chapters/chapter-0002.xhtml")!.async("string");
+    expect(ch2).toContain("Chapter two");
+    expect(ch2).not.toContain("chapter-summary");
   });
 });

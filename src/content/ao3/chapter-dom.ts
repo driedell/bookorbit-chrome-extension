@@ -31,6 +31,14 @@ export function extractChapterBodyHtml(chapterBlock: Element): string {
   return "";
 }
 
+/** Chapter preface summary HTML only (not notes, not article body). */
+export function extractChapterSummaryHtml(chapterBlock: Element): string {
+  const summary = chapterBlock.querySelector(
+    ".chapter.preface .summary .userstuff, .preface .summary .userstuff, .summary.module .userstuff, .summary .userstuff",
+  );
+  return summary?.innerHTML?.trim() || "";
+}
+
 export function extractChapterTitle(chapterBlock: Element, fallback: string): string {
   const titleEl =
     chapterBlock.querySelector(".chapter.preface h3.title, .preface h3.title, h3.title") ||
@@ -38,6 +46,13 @@ export function extractChapterTitle(chapterBlock: Element, fallback: string): st
   let title = textContent(titleEl) || fallback;
   title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallback;
   return title;
+}
+
+function primaryChapterBlock(doc: Document): Element | null {
+  const blocks = selectChapterBlocks(doc);
+  if (blocks.length === 1) return blocks[0];
+  if (blocks.length > 1) return null;
+  return doc.querySelector("#chapters, #workskin");
 }
 
 /** Body for a single-chapter (or current-chapter) document. */
@@ -67,10 +82,23 @@ export function extractDocumentChapterBody(doc: Document): string {
   return "";
 }
 
+export function extractDocumentChapterSummary(doc: Document): string {
+  const block = primaryChapterBlock(doc);
+  if (!block) return "";
+  if (block.id?.startsWith("chapter-") || block.matches?.("div.chapter")) {
+    return extractChapterSummaryHtml(block);
+  }
+  const summary = doc.querySelector(
+    "#chapters .chapter.preface .summary .userstuff, #chapters .summary.module .userstuff, .chapter.preface .summary .userstuff",
+  );
+  return summary?.innerHTML?.trim() || "";
+}
+
 export interface ParsedFullWorkChapter {
   index: number;
   title: string;
   html: string;
+  summaryHtml: string;
   chapterDomId: string;
 }
 
@@ -83,6 +111,7 @@ export function parseFullWorkChapters(doc: Document): ParsedFullWorkChapter[] {
       index,
       title: extractChapterTitle(block, `Chapter ${index}`),
       html: extractChapterBodyHtml(block),
+      summaryHtml: extractChapterSummaryHtml(block),
       chapterDomId: id,
     };
   });

@@ -2,6 +2,7 @@ import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   extractChapterTitle,
   extractDocumentChapterBody,
+  extractDocumentChapterSummary,
   parseFullWorkChapters,
   textContent,
 } from "./chapter-dom";
@@ -111,7 +112,8 @@ function extractChapterFromDoc(doc: Document, fallbackTitle: string, index: numb
   const titleEl = doc.querySelector(".chapter.preface h3.title, .chapter h3.title, h3.title");
   let title = textContent(titleEl) || fallbackTitle;
   title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallbackTitle;
-  return { index, title, url, html };
+  const summaryHtml = extractDocumentChapterSummary(doc) || undefined;
+  return { index, title, url, html, summaryHtml };
 }
 
 export function scrapeWorkMetadata(): WorkSnapshot {
@@ -184,6 +186,7 @@ export async function scrapeWorkWithChapters(
             title: c.title || meta?.title || `Chapter ${i + 1}`,
             url: meta?.url || snapshot.sourceUrl,
             html: c.html,
+            summaryHtml: c.summaryHtml || undefined,
           };
         });
         onProgress?.("Chapters loaded from full work", 100);
@@ -196,6 +199,7 @@ export async function scrapeWorkWithChapters(
           title: c.title || `Chapter ${i + 1}`,
           url: snapshot.chapters[i]?.url || snapshot.sourceUrl,
           html: c.html,
+          summaryHtml: c.summaryHtml || undefined,
         }));
         onProgress?.("Chapters loaded from full work", 100);
         return snapshot;
@@ -225,6 +229,7 @@ export async function scrapeWorkWithChapters(
           ...ch,
           title: extractChapterTitle(document.body, ch.title),
           html,
+          summaryHtml: extractDocumentChapterSummary(document) || undefined,
         });
         if (i < snapshot.chapters.length - 1) {
           await new Promise((r) => setTimeout(r, 250));
