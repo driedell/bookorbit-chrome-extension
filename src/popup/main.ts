@@ -55,14 +55,16 @@ const bookIdEl = el<HTMLElement>("book-id");
 const metaWarningsEl = el<HTMLElement>("meta-warnings");
 const errorEl = el<HTMLElement>("error");
 const errorText = el<HTMLElement>("error-text");
-const openOptions = el<HTMLAnchorElement>("open-options");
+const openOptions = el<HTMLButtonElement>("open-options");
 const openOptionsDest = el<HTMLAnchorElement>("open-options-dest");
+const checkUpdatesBtn = el<HTMLButtonElement>("check-updates");
 
 let snapshot: WorkSnapshot | null = null;
 let seriesSnapshot: SeriesSnapshot | null = null;
 let pageKind: "work" | "series" = "work";
 let siteLabel = "supported site";
 let libraryId: number | null = null;
+let sendInFlight = false;
 
 function setError(message: string) {
   if (errorText) errorText.textContent = message;
@@ -81,6 +83,49 @@ function clearError() {
 function openOptionsPage(e: Event) {
   e.preventDefault();
   void chrome.runtime.openOptionsPage();
+}
+
+type CheckNowResponse = {
+  ok?: boolean;
+  error?: string;
+  checked?: number;
+  updates?: number;
+  errors?: number;
+  pulls?: number;
+  detail?: string;
+  watchesAvailable?: boolean;
+};
+
+async function handleCheckUpdatesClick() {
+  if (!checkUpdatesBtn || sendInFlight) return;
+  checkUpdatesBtn.disabled = true;
+  if (statusEl) statusEl.textContent = "Checking watched books (light meta only)…";
+  try {
+    const res = (await chrome.runtime.sendMessage({ type: "FANFIC_CHECK_NOW" })) as
+      | CheckNowResponse
+      | undefined;
+    if (!res?.ok) {
+      const msg = res?.error || "Check for updates failed.";
+      if (statusEl) statusEl.textContent = msg;
+      setError(msg);
+      return;
+    }
+    clearError();
+    const detail = res.detail ? ` ${res.detail}` : "";
+    const summary = `Checked ${res.checked ?? 0}, ${res.updates ?? 0} update(s), ${res.errors ?? 0} error(s), ${res.pulls ?? 0} pull(s).${detail}`;
+    if (statusEl) {
+      statusEl.textContent =
+        res.watchesAvailable === false
+          ? "BookOrbit watches API not ready yet — nothing to check."
+          : summary;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (statusEl) statusEl.textContent = msg;
+    setError(msg);
+  } finally {
+    checkUpdatesBtn.disabled = false;
+  }
 }
 
 async function getActiveTab(): Promise<chrome.tabs.Tab> {
@@ -234,7 +279,9 @@ async function handleSendClick() {
     return;
   }
 
+  sendInFlight = true;
   sendBtn.disabled = true;
+  if (checkUpdatesBtn) checkUpdatesBtn.disabled = true;
   show(progressEl);
   barFill.style.width = "0%";
   progressText.textContent =
@@ -371,6 +418,8 @@ async function handleSendClick() {
     if (statusEl) statusEl.textContent = "Send failed.";
     if (sendBtn) sendBtn.disabled = false;
   } finally {
+    sendInFlight = false;
+    if (checkUpdatesBtn) checkUpdatesBtn.disabled = false;
     chrome.runtime.onMessage.removeListener(onScrapeProgress);
   }
 }
@@ -386,6 +435,9 @@ async function init() {
 
     on(openOptions, "click", openOptionsPage);
     on(openOptionsDest, "click", openOptionsPage);
+    on(checkUpdatesBtn, "click", () => {
+      void handleCheckUpdatesClick();
+    });
     on(folderEl, "change", () => {
       void persistSelectedFolder();
     });

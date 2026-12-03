@@ -62,7 +62,42 @@ body {
   font-weight: 650;
 }
 
-.header a,
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.header-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.header-btn:hover {
+  border-color: rgba(0, 191, 165, 0.45);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.header-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+  border-color: var(--line);
+  color: var(--muted);
+  background: transparent;
+}
+
 .destination a {
   color: var(--accent);
   font-size: 0.85rem;
