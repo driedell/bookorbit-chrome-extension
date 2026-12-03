@@ -1,5 +1,5 @@
 import { BookOrbitClient } from "../lib/bookorbit/client";
-import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
+import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
@@ -21,6 +21,7 @@ const summaryEl = document.getElementById("work-summary")!;
 const scrapeWarningsEl = document.getElementById("scrape-warnings")!;
 const destinationEl = document.getElementById("destination")!;
 const destinationText = document.getElementById("destination-text")!;
+const folderEl = document.getElementById("folder") as HTMLSelectElement;
 const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const progressEl = document.getElementById("progress")!;
 const barFill = document.getElementById("bar-fill")!;
@@ -38,7 +39,6 @@ let seriesSnapshot: SeriesSnapshot | null = null;
 let pageKind: "work" | "series" = "work";
 let siteLabel = "supported site";
 let libraryId: number | null = null;
-let folderId: number | null = null;
 
 function show(el: Element) {
   el.classList.remove("hidden");
@@ -129,9 +129,38 @@ function renderSeriesPreview(series: SeriesSnapshot) {
   sendBtn.textContent = `Send ${series.works.length} works to BookOrbit`;
 }
 
-function renderDestination(lib: UploadCapabilitiesLibrary, folderName: string | null) {
-  destinationText.textContent = folderName ? `${lib.name} / ${folderName}` : lib.name;
+function selectedFolderId(): number | null {
+  return folderEl.value ? Number(folderEl.value) : null;
+}
+
+function renderFolderOptions(lib: UploadCapabilitiesLibrary, preferredFolderId?: number | null) {
+  folderEl.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = lib.folders.length ? "Default / none" : "No folders";
+  folderEl.appendChild(none);
+  for (const folder of lib.folders) {
+    const opt = document.createElement("option");
+    opt.value = String(folder.id);
+    opt.textContent = folder.name;
+    folderEl.appendChild(opt);
+  }
+  if (preferredFolderId != null && lib.folders.some((f) => f.id === preferredFolderId)) {
+    folderEl.value = String(preferredFolderId);
+  } else {
+    folderEl.value = "";
+  }
+  folderEl.disabled = !lib.folders.length;
+}
+
+function renderDestination(lib: UploadCapabilitiesLibrary, preferredFolderId?: number | null) {
+  destinationText.textContent = lib.name;
+  renderFolderOptions(lib, preferredFolderId);
   show(destinationEl);
+}
+
+async function persistSelectedFolder() {
+  await saveSettings({ lastFolderId: selectedFolderId() });
 }
 
 async function resolveDestination() {
@@ -159,18 +188,15 @@ async function resolveDestination() {
     );
   }
   libraryId = lib.id;
-  folderId = settings.lastFolderId ?? null;
-  const folderName =
-    folderId != null ? lib.folders.find((f) => f.id === folderId)?.name ?? null : null;
-  if (folderId != null && !folderName) {
-    folderId = null;
-  }
-  renderDestination(lib, folderName);
+  renderDestination(lib, settings.lastFolderId ?? null);
 }
 
 async function init() {
   openOptions.addEventListener("click", openOptionsPage);
   openOptionsDest.addEventListener("click", openOptionsPage);
+  folderEl.addEventListener("change", () => {
+    void persistSelectedFolder();
+  });
 
   try {
     const tab = await getActiveTab();
@@ -251,7 +277,8 @@ sendBtn.addEventListener("click", () => {
     try {
       const tab = await getActiveTab();
       const destLibraryId = libraryId;
-      const destFolderId = folderId;
+      const destFolderId = selectedFolderId();
+      await saveSettings({ lastFolderId: destFolderId });
 
       if (pageKind === "series") {
         const fullRes = await sendToContent<ContentResponse>(tab.id!, {

@@ -102,13 +102,36 @@ body {
 }
 
 .dest-value {
-  margin: 0;
+  margin: 0 0 10px;
   font-weight: 650;
   font-size: 0.92rem;
 }
 
+.folder-label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.folder-label select {
+  font: inherit;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.folder-label select:focus {
+  outline: 2px solid rgba(0, 191, 165, 0.45);
+  outline-offset: 1px;
+}
+
 .dest-hint {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   font-size: 0.8rem;
 }
 

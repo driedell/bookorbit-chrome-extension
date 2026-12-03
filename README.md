@@ -5,7 +5,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 ## Features
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
-- Options: base URL, API key guidance, default **library/folder**, Ensure fanfic fields
+- Options: base URL, API key guidance, default **library**, Ensure fanfic fields; popup picks **folder** (remembered)
 - Validates the key with `GET /api/v1/auth/me`
 - Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)
@@ -13,7 +13,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 - PATCHes metadata, including the canonical work URL into a custom **Link** field
 - If a book in the target library already has that Link URL, **overwrites** it instead of duplicating
 - Auto-creates/enables fanfic custom fields (Link, Warnings, Rating, Relationships, Characters, Categories, Complete) when the key has `manage_libraries`; fandoms→genres, freeform→tags
-- Popup uses Options destination defaults; success shows `bookId` only
+- Popup uses Options library default + remembered folder; success shows `bookId` only
 - Wattpad login walls / rate limits soft-fail with clear popup warnings
 
 ## Prerequisites
@@ -50,9 +50,9 @@ npm run typecheck
 3. **Load unpacked** → select this repo’s `dist` folder
 4. Open the extension **Options**
 5. Set base URL (default `http://localhost:3000`) and paste your `bok_…` key
-6. Click **Test connection**, choose default library/folder, optionally **Ensure fanfic fields**
+6. Click **Test connection**, choose default library, optionally **Ensure fanfic fields**
 7. Open a supported work (or AO3 series) page
-8. Click the extension icon → **Send to BookOrbit** (uses Options destination)
+8. Click the extension icon → pick folder if needed → **Send to BookOrbit**
 9. Success shows `bookId: <n>` — open that book in BookOrbit yourself
 
 ## Supported sites

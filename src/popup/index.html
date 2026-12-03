@@ -25,9 +25,18 @@
       </section>
 
       <section id="destination" class="destination hidden">
-        <p class="dest-label muted">Sending to</p>
+        <p class="dest-label muted">Library</p>
         <p id="destination-text" class="dest-value"></p>
-        <p class="dest-hint muted">Change library/folder in <a href="#" id="open-options-dest">Options</a>.</p>
+        <label class="folder-label">
+          Folder
+          <select id="folder">
+            <option value="">Default / none</option>
+          </select>
+        </label>
+        <p class="dest-hint muted">
+          Pick a folder per fandom if you use them. Change library in
+          <a href="#" id="open-options-dest">Options</a>.
+        </p>
       </section>
 
       <section id="progress" class="progress hidden">

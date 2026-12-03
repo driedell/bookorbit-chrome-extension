@@ -12,7 +12,6 @@ import {
 const baseUrlInput = document.getElementById("baseUrl") as HTMLInputElement;
 const apiKeyInput = document.getElementById("apiKey") as HTMLInputElement;
 const libraryEl = document.getElementById("library") as HTMLSelectElement;
-const folderEl = document.getElementById("folder") as HTMLSelectElement;
 const form = document.getElementById("form") as HTMLFormElement;
 const testBtn = document.getElementById("test") as HTMLButtonElement;
 const ensureBtn = document.getElementById("ensureFields") as HTMLButtonElement;
@@ -26,26 +25,7 @@ function setMessage(text: string, kind: "ok" | "err" | "") {
   if (kind) messageEl.classList.add(kind);
 }
 
-function renderFolders(preferredFolderId?: number | null) {
-  const lib = libraries.find((l) => l.id === Number(libraryEl.value));
-  folderEl.innerHTML = "";
-  const none = document.createElement("option");
-  none.value = "";
-  none.textContent = lib?.folders.length ? "Default / none" : "No folders";
-  folderEl.appendChild(none);
-  for (const folder of lib?.folders ?? []) {
-    const opt = document.createElement("option");
-    opt.value = String(folder.id);
-    opt.textContent = folder.name;
-    folderEl.appendChild(opt);
-  }
-  if (preferredFolderId != null && lib?.folders.some((f) => f.id === preferredFolderId)) {
-    folderEl.value = String(preferredFolderId);
-  }
-  folderEl.disabled = !lib;
-}
-
-function renderLibraries(preferredLibraryId?: number, preferredFolderId?: number | null) {
+function renderLibraries(preferredLibraryId?: number) {
   libraryEl.innerHTML = "";
   if (!libraries.length) {
     const opt = document.createElement("option");
@@ -53,7 +33,6 @@ function renderLibraries(preferredLibraryId?: number, preferredFolderId?: number
     opt.textContent = "No writable EPUB libraries for this key";
     libraryEl.appendChild(opt);
     libraryEl.disabled = true;
-    folderEl.disabled = true;
     ensureBtn.disabled = true;
     return;
   }
@@ -67,16 +46,15 @@ function renderLibraries(preferredLibraryId?: number, preferredFolderId?: number
   if (preferredLibraryId && libraries.some((l) => l.id === preferredLibraryId)) {
     libraryEl.value = String(preferredLibraryId);
   }
-  renderFolders(preferredFolderId);
   ensureBtn.disabled = !libraryEl.value;
 }
 
-async function loadLibrariesIntoUi(client: BookOrbitClient, preferredLibraryId?: number, preferredFolderId?: number | null) {
+async function loadLibrariesIntoUi(client: BookOrbitClient, preferredLibraryId?: number) {
   const caps = await client.getUploadCapabilities();
   libraries = caps.libraries.filter(
     (l) => !l.allowedFormats.length || l.allowedFormats.map((f) => f.toLowerCase()).includes("epub"),
   );
-  renderLibraries(preferredLibraryId, preferredFolderId);
+  renderLibraries(preferredLibraryId);
 }
 
 async function init() {
@@ -87,7 +65,7 @@ async function init() {
     try {
       await ensureHostPermission(settings.baseUrl);
       const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
-      await loadLibrariesIntoUi(client, settings.lastLibraryId, settings.lastFolderId);
+      await loadLibrariesIntoUi(client, settings.lastLibraryId);
     } catch {
       // leave selects disabled until Test/Save
     }
@@ -95,7 +73,6 @@ async function init() {
 }
 
 libraryEl.addEventListener("change", () => {
-  renderFolders(null);
   ensureBtn.disabled = !libraryEl.value;
 });
 
@@ -107,17 +84,16 @@ form.addEventListener("submit", (e) => {
       await ensureHostPermission(baseUrl);
       const apiKey = apiKeyInput.value.trim();
       const libraryId = libraryEl.value ? Number(libraryEl.value) : undefined;
-      const folderId = folderEl.value ? Number(folderEl.value) : null;
+      // Preserve lastFolderId — folder is chosen in the popup.
       await saveSettings({
         baseUrl,
         apiKey,
         lastLibraryId: libraryId,
-        lastFolderId: folderId,
       });
       baseUrlInput.value = baseUrl;
       if (apiKey) {
         const client = new BookOrbitClient(baseUrl, apiKey);
-        await loadLibrariesIntoUi(client, libraryId, folderId);
+        await loadLibrariesIntoUi(client, libraryId);
       }
       setMessage("Saved.", "ok");
     } catch (err) {
@@ -145,7 +121,7 @@ testBtn.addEventListener("click", () => {
         );
         return;
       }
-      await loadLibrariesIntoUi(client, Number(libraryEl.value) || undefined, folderEl.value ? Number(folderEl.value) : null);
+      await loadLibrariesIntoUi(client, Number(libraryEl.value) || undefined);
       const extras = [
         hasDelete ? "Delete books" : "no Delete books (overwrite disabled)",
         hasManageLibraries ? "Manage libraries" : "no Manage libraries (manual field setup)",
@@ -155,7 +131,6 @@ testBtn.addEventListener("click", () => {
         baseUrl,
         apiKey,
         lastLibraryId: libraryEl.value ? Number(libraryEl.value) : undefined,
-        lastFolderId: folderEl.value ? Number(folderEl.value) : null,
       });
       baseUrlInput.value = baseUrl;
     } catch (err) {

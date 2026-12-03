@@ -18,9 +18,9 @@
       </header>
 
       <section class="card recommend" aria-labelledby="library-rec-title">
-        <h2 id="library-rec-title">Use a separate FanFics library</h2>
+        <h2 id="library-rec-title">Recommendation:Use a separate FanFics library</h2>
         <p>
-          Fanfic works need different custom fields (Link, Warnings, Relationships, Complete, …)
+          Fanfic works need different custom fields (Link, Warnings, Relationships, Complete, etc.)
           than normal books. Keep them in their own library so those fields do not clutter your
           main collection.
         </p>
@@ -46,7 +46,11 @@
             custom fields (Link, Warnings, Complete, …)
           </li>
         </ul>
-        <p class="tip">Prefer scoping the key to your FanFics library only.</p>
+        <p class="tip">
+          <strong>Scope the key</strong> to only the library you want fanfics uploaded to (for
+          example FanFics). Under library access choose <strong>Only some libraries</strong> and
+          leave every other library unchecked.
+        </p>
       </section>
 
       <form id="form" class="form card">
@@ -66,18 +70,14 @@
           />
         </label>
 
-        <h2 class="section-title">Default destination</h2>
-        <p class="hint">The popup Send button uses these defaults (no library picker in the popup).</p>
+        <h2 class="section-title">Default library</h2>
+        <p class="hint">
+          The popup always sends to this library. Folder is chosen in the popup (and remembered).
+        </p>
         <label>
           Library
           <select id="library" disabled>
             <option value="">Save &amp; test connection to load libraries…</option>
-          </select>
-        </label>
-        <label>
-          Folder
-          <select id="folder" disabled>
-            <option value="">Default / none</option>
           </select>
         </label>
 
