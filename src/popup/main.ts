@@ -3,7 +3,7 @@ import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
-import type { ContentResponse, WorkSnapshot } from "../lib/sites/types";
+import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "../lib/sites/types";
 
 const statusEl = document.getElementById("status")!;
 const previewEl = document.getElementById("preview")!;
@@ -198,6 +198,16 @@ sendBtn.addEventListener("click", () => {
     barFill.style.width = "0%";
     progressText.textContent = "Fetching chapters…";
 
+    const onScrapeProgress = (message: ExtensionMessage) => {
+      if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
+      progressText.textContent = message.detail || "Fetching chapters…";
+      if (typeof message.percent === "number") {
+        // Chapter scrape occupies the first half of the bar; upload/metadata the rest.
+        barFill.style.width = `${Math.round(Math.min(100, Math.max(0, message.percent)) * 0.5)}%`;
+      }
+    };
+    chrome.runtime.onMessage.addListener(onScrapeProgress);
+
     try {
       const tab = await getActiveTab();
       const fullRes = await sendToContent<ContentResponse>(tab.id!, {
@@ -209,6 +219,8 @@ sendBtn.addEventListener("click", () => {
       }
       snapshot = fullRes.snapshot;
       renderPreview(snapshot);
+      progressText.textContent = "Preparing upload…";
+      barFill.style.width = "50%";
 
       const libraryId = Number(libraryEl.value);
       const folderRaw = folderEl.value;
@@ -219,8 +231,10 @@ sendBtn.addEventListener("click", () => {
         folderId,
         work: snapshot,
         onProgress: (stage, detail, percent) => {
-          if (typeof percent === "number") barFill.style.width = `${percent}%`;
           progressText.textContent = detail || stage;
+          if (typeof percent === "number") {
+            barFill.style.width = `${Math.round(50 + Math.min(100, Math.max(0, percent)) * 0.5)}%`;
+          }
         },
       });
 
@@ -245,6 +259,8 @@ sendBtn.addEventListener("click", () => {
       setError(err instanceof Error ? err.message : String(err));
       statusEl.textContent = "Send failed.";
       sendBtn.disabled = false;
+    } finally {
+      chrome.runtime.onMessage.removeListener(onScrapeProgress);
     }
   })();
 });

@@ -1,5 +1,9 @@
 import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
+import {
+  chapterProgressDetail,
+  type ScrapeProgressFn,
+} from "../../lib/sites/scrape-progress";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import { parseFfnMetaLine } from "./meta";
 
@@ -107,13 +111,18 @@ export function scrapeWorkMetadata(): WorkSnapshot {
   });
 }
 
-export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
+export async function scrapeWorkWithChapters(
+  onProgress?: ScrapeProgressFn,
+): Promise<WorkSnapshot> {
   const snapshot = scrapeWorkMetadata();
   const warnings: string[] = [];
   const filled: WorkChapter[] = [];
+  const total = snapshot.chapters.length;
 
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
+    const percent = Math.round(((i + 1) / total) * 100);
+    onProgress?.(chapterProgressDetail(i + 1, total), percent);
     try {
       let html = "";
       // Current page may already be this chapter

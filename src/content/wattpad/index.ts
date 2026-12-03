@@ -3,5 +3,5 @@ import { scrapeWorkMetadataAsync, scrapeWorkWithChapters } from "./scrape";
 
 installContentListener({
   scrapeMetadata: scrapeWorkMetadataAsync,
-  scrapeWithChapters: scrapeWorkWithChapters,
+  scrapeWithChapters: (onProgress) => scrapeWorkWithChapters(onProgress),
 });

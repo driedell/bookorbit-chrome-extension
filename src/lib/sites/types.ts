@@ -46,7 +46,14 @@ export type ExtensionMessage =
       type: "FETCH_CHAPTERS";
       chapters: Array<{ index: number; title: string; url: string }>;
     }
-  | { type: "SEND_PROGRESS"; stage: string; detail?: string; percent?: number }
+  | {
+      type: "SEND_PROGRESS";
+      stage: string;
+      detail?: string;
+      percent?: number;
+      current?: number;
+      total?: number;
+    }
   | { type: "SEND_RESULT"; ok: true; bookId: number }
   | { type: "SEND_RESULT"; ok: false; error: string };
 

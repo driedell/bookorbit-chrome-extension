@@ -1,4 +1,8 @@
 import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
+import {
+  chapterProgressDetail,
+  type ScrapeProgressFn,
+} from "../../lib/sites/scrape-progress";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   extractChapterTitle,
@@ -176,7 +180,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
 
 export async function scrapeWorkWithChapters(
   includeChapterHtml = true,
-  onProgress?: (detail: string, percent?: number) => void,
+  onProgress?: ScrapeProgressFn,
 ): Promise<WorkSnapshot> {
   const snapshot = scrapeWorkMetadata();
   if (!includeChapterHtml) return snapshot;
@@ -228,7 +232,7 @@ export async function scrapeWorkWithChapters(
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
     const percent = Math.round(((i + 1) / snapshot.chapters.length) * 100);
-    onProgress?.(`Fetching chapter ${i + 1}/${snapshot.chapters.length}…`, percent);
+    onProgress?.(chapterProgressDetail(i + 1, snapshot.chapters.length), percent);
 
     const pathMatch = location.pathname.match(/\/chapters\/(\d+)/);
     const chapterIdFromUrl = ch.url.match(/\/chapters\/(\d+)/)?.[1];

@@ -1,5 +1,9 @@
 import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
+import {
+  chapterProgressDetail,
+  type ScrapeProgressFn,
+} from "../../lib/sites/scrape-progress";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   parseWattpadPath,
@@ -436,7 +440,9 @@ function ensureCurrentPartInChapterList(
   logWattpad(`Inserted current part ${id} missing from story.parts list`);
 }
 
-export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
+export async function scrapeWorkWithChapters(
+  onProgress?: ScrapeProgressFn,
+): Promise<WorkSnapshot> {
   const snapshot = await scrapeWorkMetadataAsync();
   const warnings = [...(snapshot.scrapeWarnings || [])];
   const filled: WorkChapter[] = [];
@@ -448,7 +454,9 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
 
   ensureCurrentPartInChapterList(snapshot, partsById);
 
-  logWattpad(`Fetching ${snapshot.chapters.length} parts for story ${snapshot.externalId}`);
+  const total = snapshot.chapters.length;
+  logWattpad(`Fetching ${total} parts for story ${snapshot.externalId}`);
+  onProgress?.(total ? `Starting ${total} parts…` : "Fetching parts…", 0);
 
   if (isLoginWall(document) && snapshot.chapters.length > 1) {
     warnings.push(
@@ -460,6 +468,8 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
 
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
+    const percent = Math.round(((i + 1) / total) * 100);
+    onProgress?.(chapterProgressDetail(i + 1, total, "part"), percent);
     try {
       const partId = partIdFromChapterUrl(ch.url);
       if (!partId) {
