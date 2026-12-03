@@ -35,6 +35,16 @@ export function extractWorkPrefaceSummaryHtml(doc: Document): string {
   return "";
 }
 
+/** Plain-text work synopsis (never chapter-preface summaries). */
+export function extractWorkPrefaceSummaryText(doc: Document): string {
+  for (const el of Array.from(doc.querySelectorAll(".preface .summary .userstuff, .summary.module .userstuff"))) {
+    if (!isWorkPrefaceSummary(el)) continue;
+    const text = textContent(el);
+    if (text) return text;
+  }
+  return "";
+}
+
 /** Prefer the article body; never use summary/notes/end-notes userstuff. */
 export function extractChapterBodyHtml(chapterBlock: Element): string {
   const article = chapterBlock.querySelector(

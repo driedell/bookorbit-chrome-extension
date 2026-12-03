@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+  <body>
+    <div id="workskin">
+      <h2 class="title heading">Example Work</h2>
+      <dl class="work meta group">
+        <dt class="rating">Rating:</dt>
+        <dd class="rating tags"><a class="tag">Teen</a></dd>
+        <dt class="fandom">Fandom:</dt>
+        <dd class="fandom tags"><a class="tag">Test Fandom</a></dd>
+        <dt class="stats">Stats:</dt>
+        <dd class="stats">
+          <dl class="stats">
+            <dt>Chapters:</dt>
+            <dd class="chapters">2/2</dd>
+          </dl>
+        </dd>
+      </dl>
+
+      <!-- Later chapter pages: no work-level preface.summary — only chapter preface -->
+      <div id="chapters">
+        <div id="chapter-2" class="chapter">
+          <div class="chapter preface group">
+            <h3 class="title">
+              <a href="/works/99/chapters/202">Chapter 2</a>
+            </h3>
+            <div class="summary module">
+              <h3 class="heading">Summary:</h3>
+              <blockquote class="userstuff">
+                <p>CHAPTER_TWO_ONLY_SUMMARY should not become work synopsis.</p>
+              </blockquote>
+            </div>
+          </div>
+          <div class="userstuff module" role="article">
+            <p>REAL_BODY_CHAPTER_TWO</p>
+          </div>
+        </div>
+      </div>
+
+      <select id="selected_id">
+        <option value="101">1. Chapter 1</option>
+        <option value="202" selected>2. Chapter 2</option>
+      </select>
+    </div>
+  </body>
+</html>

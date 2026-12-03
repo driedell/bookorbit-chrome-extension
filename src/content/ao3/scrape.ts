@@ -11,6 +11,7 @@ import {
   extractDocumentChapterNotesAfter,
   extractDocumentChapterNotesBefore,
   extractDocumentChapterSummary,
+  extractWorkPrefaceSummaryText,
   parseFullWorkChapters,
   textContent,
 } from "./chapter-dom";
@@ -164,7 +165,8 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
   const authors = Array.from(doc.querySelectorAll('a[rel="author"]'))
     .map((a) => textContent(a))
     .filter(Boolean);
-  const summary = textContent(doc.querySelector(".summary .userstuff, .preface .summary .userstuff"));
+  // Work preface only — later chapter pages often omit this (or only have chapter summaries).
+  const summary = extractWorkPrefaceSummaryText(doc);
   const language = textContent(metaDd(doc, "language")) || undefined;
   const rating = tagsFromDd(metaDd(doc, "rating"))[0];
   const warnings = tagsFromDd(metaDd(doc, "warning"));
@@ -206,8 +208,22 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
   });
 }
 
-export function scrapeWorkMetadata(): WorkSnapshot {
-  return scrapeWorkMetadataFromDocument(document, location.href);
+/** Fill work synopsis from the canonical work page when the current chapter DOM lacks it. */
+async function ensureWorkLevelSummary(snapshot: WorkSnapshot): Promise<void> {
+  if (snapshot.summary.trim()) return;
+  try {
+    const workDoc = await fetchDocument(snapshot.sourceUrl);
+    const summary = extractWorkPrefaceSummaryText(workDoc);
+    if (summary) snapshot.summary = summary;
+  } catch {
+    // Leave empty; Send still works without description.
+  }
+}
+
+export async function scrapeWorkMetadata(): Promise<WorkSnapshot> {
+  const snapshot = scrapeWorkMetadataFromDocument(document, location.href);
+  await ensureWorkLevelSummary(snapshot);
+  return snapshot;
 }
 
 export async function scrapeWorkWithChaptersFromDocument(
@@ -224,6 +240,10 @@ export async function scrapeWorkWithChaptersFromDocument(
       onProgress?.("Fetching full work…", 5);
       const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
       const fullDoc = await fetchDocument(fullUrl);
+      // Full-work HTML includes the work preface even when we opened a later chapter.
+      if (!snapshot.summary.trim()) {
+        snapshot.summary = extractWorkPrefaceSummaryText(fullDoc);
+      }
       const parsed = parseFullWorkChapters(fullDoc);
       const withBodies = parsed.filter((c) => c.html.trim());
       if (withBodies.length >= snapshot.chapters.length) {
@@ -239,6 +259,7 @@ export async function scrapeWorkWithChaptersFromDocument(
             notesAfterHtml: c.notesAfterHtml || undefined,
           };
         });
+        await ensureWorkLevelSummary(snapshot);
         onProgress?.("Chapters loaded from full work", 100);
         return snapshot;
       }
@@ -252,6 +273,7 @@ export async function scrapeWorkWithChaptersFromDocument(
           notesBeforeHtml: c.notesBeforeHtml || undefined,
           notesAfterHtml: c.notesAfterHtml || undefined,
         }));
+        await ensureWorkLevelSummary(snapshot);
         onProgress?.("Chapters loaded from full work", 100);
         return snapshot;
       }
@@ -259,6 +281,8 @@ export async function scrapeWorkWithChaptersFromDocument(
       // Fall through to per-chapter fetch
     }
   }
+
+  await ensureWorkLevelSummary(snapshot);
 
   const filled: WorkChapter[] = [];
   for (let i = 0; i < snapshot.chapters.length; i++) {
