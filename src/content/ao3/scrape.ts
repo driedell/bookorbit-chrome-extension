@@ -294,6 +294,40 @@ export async function scrapeWorkMetadata(): Promise<WorkSnapshot> {
   return snapshot;
 }
 
+/**
+ * Map full-work chapter bodies onto the snapshot and emit Send-style chapter ticks
+ * so Pull / popup UIs can show gathering progress (current/total + detail).
+ */
+function assignFullWorkChapters(
+  snapshot: WorkSnapshot,
+  withBodies: Array<{
+    index: number;
+    title: string;
+    html: string;
+    summaryHtml?: string;
+    notesBeforeHtml?: string;
+    notesAfterHtml?: string;
+  }>,
+  onProgress?: ScrapeProgressFn,
+): void {
+  const total = withBodies.length;
+  snapshot.chapters = withBodies.map((c, i) => {
+    const current = i + 1;
+    const percent = Math.round((current / total) * 100);
+    onProgress?.(chapterProgressDetail(current, total), percent, current, total);
+    const meta = snapshot.chapters[i] ?? snapshot.chapters.find((m) => m.index === c.index);
+    return {
+      index: current,
+      title: c.title || meta?.title || `Chapter ${current}`,
+      url: meta?.url || snapshot.sourceUrl,
+      html: c.html,
+      summaryHtml: c.summaryHtml || undefined,
+      notesBeforeHtml: c.notesBeforeHtml || undefined,
+      notesAfterHtml: c.notesAfterHtml || undefined,
+    };
+  });
+}
+
 export async function scrapeWorkWithChaptersFromDocument(
   doc: Document,
   pageUrl: string,
@@ -305,7 +339,8 @@ export async function scrapeWorkWithChaptersFromDocument(
 
   if (snapshot.chapters.length > 1) {
     try {
-      onProgress?.("Fetching full work…", 5);
+      const expected = snapshot.chapters.length;
+      onProgress?.("Fetching full work…", 5, 0, expected);
       const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
       const fullDoc = await fetchDocument(fullUrl);
       // Full-work HTML includes the work preface even when we opened a later chapter.
@@ -319,34 +354,25 @@ export async function scrapeWorkWithChaptersFromDocument(
       const parsed = parseFullWorkChapters(fullDoc);
       const withBodies = parsed.filter((c) => c.html.trim());
       if (withBodies.length >= snapshot.chapters.length) {
-        snapshot.chapters = withBodies.map((c, i) => {
-          const meta = snapshot.chapters[i] ?? snapshot.chapters.find((m) => m.index === c.index);
-          return {
-            index: i + 1,
-            title: c.title || meta?.title || `Chapter ${i + 1}`,
-            url: meta?.url || snapshot.sourceUrl,
-            html: c.html,
-            summaryHtml: c.summaryHtml || undefined,
-            notesBeforeHtml: c.notesBeforeHtml || undefined,
-            notesAfterHtml: c.notesAfterHtml || undefined,
-          };
-        });
+        assignFullWorkChapters(snapshot, withBodies, onProgress);
         await ensureWorkLevelSummary(snapshot);
-        onProgress?.("Chapters loaded from full work", 100);
+        onProgress?.(
+          "Chapters loaded from full work",
+          100,
+          snapshot.chapters.length,
+          snapshot.chapters.length,
+        );
         return snapshot;
       }
       if (withBodies.length > 0 && withBodies.length === parsed.length) {
-        snapshot.chapters = withBodies.map((c, i) => ({
-          index: i + 1,
-          title: c.title || `Chapter ${i + 1}`,
-          url: snapshot.chapters[i]?.url || snapshot.sourceUrl,
-          html: c.html,
-          summaryHtml: c.summaryHtml || undefined,
-          notesBeforeHtml: c.notesBeforeHtml || undefined,
-          notesAfterHtml: c.notesAfterHtml || undefined,
-        }));
+        assignFullWorkChapters(snapshot, withBodies, onProgress);
         await ensureWorkLevelSummary(snapshot);
-        onProgress?.("Chapters loaded from full work", 100);
+        onProgress?.(
+          "Chapters loaded from full work",
+          100,
+          snapshot.chapters.length,
+          snapshot.chapters.length,
+        );
         return snapshot;
       }
     } catch {
@@ -359,8 +385,10 @@ export async function scrapeWorkWithChaptersFromDocument(
   const filled: WorkChapter[] = [];
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
-    const percent = Math.round(((i + 1) / snapshot.chapters.length) * 100);
-    onProgress?.(chapterProgressDetail(i + 1, snapshot.chapters.length), percent);
+    const current = i + 1;
+    const total = snapshot.chapters.length;
+    const percent = Math.round((current / total) * 100);
+    onProgress?.(chapterProgressDetail(current, total), percent, current, total);
 
     if (live) {
       const pathMatch = (pageUrl.match(/\/chapters\/(\d+)/) || location.pathname.match(/\/chapters\/(\d+)/));
@@ -437,10 +465,15 @@ export async function scrapeSeriesWithWorks(
       const snap = await scrapeWorkWithChaptersFromDocument(
         doc,
         ref.url,
-        (detail, percent) => {
+        (detail, percent, current, chapterTotal) => {
           const chapterPct = typeof percent === "number" ? percent : 0;
           const overall = Math.round(((i + chapterPct / 100) / total) * 100);
-          onProgress?.(`Series work ${i + 1}/${total}: ${detail}`, overall);
+          onProgress?.(
+            `Series work ${i + 1}/${total}: ${detail}`,
+            overall,
+            current,
+            chapterTotal,
+          );
         },
         null,
       );

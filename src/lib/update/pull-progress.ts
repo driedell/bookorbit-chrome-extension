@@ -12,6 +12,7 @@ const MIN_POST_INTERVAL_MS = 400;
 
 let lastPostAt = 0;
 let lastStage: PullProgressStage | null = null;
+let lastPostedCurrent: number | undefined;
 let inFlightBookId: number | null = null;
 let inFlightMode: PullFetchMode | undefined;
 
@@ -71,6 +72,7 @@ export async function clearPullProgress(bookId?: number): Promise<void> {
   inFlightBookId = null;
   inFlightMode = undefined;
   lastStage = null;
+  lastPostedCurrent = undefined;
   await chrome.storage.local.remove(FANFIC_PULL_PROGRESS_KEY);
 }
 
@@ -78,6 +80,7 @@ export function beginPullProgress(bookId: number, mode?: PullFetchMode): void {
   inFlightBookId = bookId;
   inFlightMode = mode;
   lastStage = null;
+  lastPostedCurrent = undefined;
   lastPostAt = 0;
 }
 
@@ -91,7 +94,7 @@ export function activePullBookId(): number | null {
 
 /**
  * Persist locally and POST to BookOrbit (404/501 = endpoint not shipped yet → no-op).
- * Throttles same-stage percent updates; stage changes always flush.
+ * Throttles same-stage percent updates; stage changes and chapter `current` ticks always flush.
  */
 export async function reportPullProgress(
   bookId: number,
@@ -118,11 +121,17 @@ export async function reportPullProgress(
   await chrome.storage.local.set({ [FANFIC_PULL_PROGRESS_KEY]: state });
 
   const stageChanged = stage !== lastStage;
+  const currentTick =
+    body.current != null &&
+    Number.isFinite(body.current) &&
+    body.current !== lastPostedCurrent;
   const now = Date.now();
-  const due = opts?.force || stageChanged || now - lastPostAt >= MIN_POST_INTERVAL_MS;
+  const due =
+    opts?.force || stageChanged || currentTick || now - lastPostAt >= MIN_POST_INTERVAL_MS;
   if (!due) return state;
 
   lastStage = stage;
+  lastPostedCurrent = body.current;
   lastPostAt = now;
 
   try {

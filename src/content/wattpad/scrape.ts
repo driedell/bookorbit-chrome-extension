@@ -510,8 +510,9 @@ export async function scrapeWorkWithChapters(
 
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
-    const percent = Math.round(((i + 1) / total) * 100);
-    onProgress?.(chapterProgressDetail(i + 1, total, "part"), percent);
+    const current = i + 1;
+    const percent = Math.round((current / total) * 100);
+    onProgress?.(chapterProgressDetail(current, total, "part"), percent, current, total);
     try {
       const partId = partIdFromChapterUrl(ch.url);
       if (!partId) {

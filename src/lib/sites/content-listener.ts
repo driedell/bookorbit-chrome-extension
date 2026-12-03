@@ -27,9 +27,11 @@ export function installContentListener(handlers: SiteScraperHandlers): void {
         if (message.type === "GET_WORK_SNAPSHOT") {
           if (message.includeChapterHtml) {
             emitScrapeProgress("Fetching chapters…", { percent: 0 });
-            const snapshot = await handlers.scrapeWithChapters((detail, percent) => {
-              emitScrapeProgress(detail, { percent });
-            });
+            const snapshot = await handlers.scrapeWithChapters(
+              (detail, percent, current, total) => {
+                emitScrapeProgress(detail, { percent, current, total });
+              },
+            );
             emitScrapeProgress("Chapters ready", { percent: 100 });
             sendResponse({ ok: true, snapshot } satisfies ContentResponse);
             return;
@@ -48,9 +50,11 @@ export function installContentListener(handlers: SiteScraperHandlers): void {
           }
           if (message.includeChapterHtml) {
             emitScrapeProgress("Fetching series works…", { percent: 0 });
-            const { series, works } = await handlers.scrapeSeriesWithWorks((detail, percent) => {
-              emitScrapeProgress(detail, { percent });
-            });
+            const { series, works } = await handlers.scrapeSeriesWithWorks(
+              (detail, percent, current, total) => {
+                emitScrapeProgress(detail, { percent, current, total });
+              },
+            );
             emitScrapeProgress("Series works ready", { percent: 100 });
             sendResponse({ ok: true, series, works } satisfies ContentResponse);
             return;
@@ -60,9 +64,11 @@ export function installContentListener(handlers: SiteScraperHandlers): void {
           return;
         }
         if (message.type === "FETCH_CHAPTERS") {
-          const snapshot = await handlers.scrapeWithChapters((detail, percent) => {
-            emitScrapeProgress(detail, { percent });
-          });
+          const snapshot = await handlers.scrapeWithChapters(
+            (detail, percent, current, total) => {
+              emitScrapeProgress(detail, { percent, current, total });
+            },
+          );
           sendResponse({ ok: true, chapters: snapshot.chapters } satisfies ContentResponse);
           return;
         }

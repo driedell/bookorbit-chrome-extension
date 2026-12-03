@@ -1,4 +1,10 @@
-export type ScrapeProgressFn = (detail: string, percent?: number) => void;
+/** Chapter/part scrape progress. Optional current/total feed Pull + Send UIs. */
+export type ScrapeProgressFn = (
+  detail: string,
+  percent?: number,
+  current?: number,
+  total?: number,
+) => void;
 
 /** Fire-and-forget progress to the popup (and any other extension listeners). */
 export function emitScrapeProgress(

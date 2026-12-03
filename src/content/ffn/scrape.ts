@@ -307,8 +307,9 @@ export async function scrapeWorkWithChapters(
   while (i < pending.length) {
     const ch = pending[i];
     const total = Math.max(pending.length, expected);
-    const percent = Math.round(((i + 1) / total) * 100);
-    onProgress?.(chapterProgressDetail(i + 1, total), percent);
+    const current = i + 1;
+    const percent = Math.round((current / total) * 100);
+    onProgress?.(chapterProgressDetail(current, total), percent, current, total);
     try {
       let html = bodyCache.get(ch.index) || "";
       const pathMatch = location.pathname.match(/\/s\/\d+\/(\d+)/);
@@ -380,10 +381,11 @@ export async function scrapeWorkWithChapters(
       title: `${num}. Chapter ${num}`,
       url: canonicalStoryUrl(storyId, num),
     };
-    onProgress?.(
-      chapterProgressDetail(filled.length + 1, finalExpected),
-      Math.round(((filled.length + 1) / finalExpected) * 100),
-    );
+    {
+      const current = filled.length + 1;
+      const percent = Math.round((current / finalExpected) * 100);
+      onProgress?.(chapterProgressDetail(current, finalExpected), percent, current, finalExpected);
+    }
     try {
       // Extra cool-down before gap refill — especially after 429s.
       await sleep(sawRateLimit ? FFN_CHAPTER_GAP_MS * 3 : FFN_CHAPTER_GAP_MS * 2);

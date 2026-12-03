@@ -119,8 +119,8 @@ async function fullScrapeForUrl(url: string): Promise<WorkSnapshot> {
   return scrapeWorkWithChaptersFromDocument(
     doc,
     url,
-    (detail, percent) => {
-      emitScrapeProgress(detail, percent);
+    (detail, percent, current, total) => {
+      emitScrapeProgress(detail, percent, current, total);
     },
     null,
   );
