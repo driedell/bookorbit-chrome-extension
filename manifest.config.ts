@@ -3,8 +3,9 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
   manifest_version: 3,
   name: "Send to BookOrbit",
-  description: "Send Archive of Our Own works to your BookOrbit library as EPUB.",
-  version: "0.1.0",
+  description:
+    "Send AO3, FanFiction.net, and Wattpad works to your BookOrbit library as EPUB.",
+  version: "0.2.0",
   action: {
     default_popup: "src/popup/index.html",
     default_title: "Send to BookOrbit",
@@ -18,12 +19,28 @@ export default defineManifest({
     type: "module",
   },
   permissions: ["storage", "activeTab", "tabs"],
-  host_permissions: ["https://archiveofourown.org/*"],
+  host_permissions: [
+    "https://archiveofourown.org/*",
+    "https://www.fanfiction.net/*",
+    "https://m.fanfiction.net/*",
+    "https://www.wattpad.com/*",
+  ],
   optional_host_permissions: ["http://*/*", "https://*/*"],
   content_scripts: [
     {
       matches: ["https://archiveofourown.org/works/*"],
       js: ["src/content/ao3/index.ts"],
+      run_at: "document_idle",
+    },
+    {
+      matches: ["https://www.fanfiction.net/s/*", "https://m.fanfiction.net/s/*"],
+      js: ["src/content/ffn/index.ts"],
+      run_at: "document_idle",
+    },
+    {
+      // Broad host match; scraper errors clearly off story/part pages.
+      matches: ["https://www.wattpad.com/*"],
+      js: ["src/content/wattpad/index.ts"],
       run_at: "document_idle",
     },
   ],

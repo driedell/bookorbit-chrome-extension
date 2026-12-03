@@ -42,7 +42,7 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
 
   const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
   if (!chaptersReady) {
-    throw new Error("Chapter HTML is missing. Re-open the popup on the AO3 work page and try again.");
+    throw new Error("Chapter HTML is missing. Refresh the work tab and open the popup again.");
   }
 
   onProgress?.("epub", "Building EPUB…", 40);

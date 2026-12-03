@@ -2,14 +2,17 @@ import { BookOrbitClient } from "../lib/bookorbit/client";
 import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendWorkToBookOrbit } from "../lib/send/pipeline";
+import { detectWorkPage } from "../lib/sites/detect";
 import type { ContentResponse, WorkSnapshot } from "../lib/sites/types";
 
 const statusEl = document.getElementById("status")!;
 const previewEl = document.getElementById("preview")!;
+const sourceEl = document.getElementById("work-source")!;
 const titleEl = document.getElementById("work-title")!;
 const authorsEl = document.getElementById("work-authors")!;
 const metaEl = document.getElementById("work-meta")!;
 const summaryEl = document.getElementById("work-summary")!;
+const scrapeWarningsEl = document.getElementById("scrape-warnings")!;
 const targetsEl = document.getElementById("targets")!;
 const libraryEl = document.getElementById("library") as HTMLSelectElement;
 const folderEl = document.getElementById("folder") as HTMLSelectElement;
@@ -26,6 +29,7 @@ const openOptions = document.getElementById("open-options")!;
 
 let snapshot: WorkSnapshot | null = null;
 let libraries: UploadCapabilitiesLibrary[] = [];
+let siteLabel = "supported site";
 
 function show(el: Element) {
   el.classList.remove("hidden");
@@ -45,16 +49,6 @@ function clearError() {
   errorText.textContent = "";
 }
 
-function isAo3WorkUrl(url: string | undefined): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    return u.hostname === "archiveofourown.org" && /\/works\/\d+/.test(u.pathname);
-  } catch {
-    return false;
-  }
-}
-
 async function getActiveTab(): Promise<chrome.tabs.Tab> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active tab");
@@ -69,7 +63,7 @@ async function sendToContent<T extends ContentResponse>(
     return (await chrome.tabs.sendMessage(tabId, message)) as T;
   } catch {
     throw new Error(
-      "Content script not reachable. Refresh the AO3 work tab and open the popup again.",
+      `Content script not reachable on this ${siteLabel} tab. Refresh the page and open the popup again.`,
     );
   }
 }
@@ -107,6 +101,7 @@ function renderFolders(preferredFolderId?: number | null) {
 }
 
 function renderPreview(work: WorkSnapshot) {
+  sourceEl.textContent = siteLabel;
   titleEl.textContent = work.title;
   authorsEl.textContent = work.authors.join(", ");
   const bits = [
@@ -117,6 +112,13 @@ function renderPreview(work: WorkSnapshot) {
   ].filter(Boolean);
   metaEl.textContent = bits.join(" · ");
   summaryEl.textContent = work.summary || "No summary.";
+  if (work.scrapeWarnings?.length) {
+    scrapeWarningsEl.textContent = work.scrapeWarnings.join(" ");
+    show(scrapeWarningsEl);
+  } else {
+    scrapeWarningsEl.textContent = "";
+    hide(scrapeWarningsEl);
+  }
   show(previewEl);
 }
 
@@ -154,12 +156,15 @@ async function init() {
 
   try {
     const tab = await getActiveTab();
-    if (!isAo3WorkUrl(tab.url)) {
-      statusEl.textContent = "Open an AO3 work page (archiveofourown.org/works/…) to send.";
+    const detected = detectWorkPage(tab.url);
+    if (!detected) {
+      statusEl.textContent =
+        "Open an AO3, FanFiction.net, or Wattpad work/story page to send.";
       return;
     }
+    siteLabel = detected.label;
 
-    statusEl.textContent = "Reading work metadata…";
+    statusEl.textContent = `Reading ${siteLabel} metadata…`;
     const metaRes = await sendToContent<ContentResponse>(tab.id!, {
       type: "GET_WORK_SNAPSHOT",
       includeChapterHtml: false,
@@ -172,7 +177,9 @@ async function init() {
 
     statusEl.textContent = "Loading BookOrbit libraries…";
     await loadCapabilities();
-    statusEl.textContent = "Ready to send.";
+    statusEl.textContent = snapshot.scrapeWarnings?.length
+      ? "Ready — review scrape warnings before sending."
+      : "Ready to send.";
     sendBtn.disabled = false;
   } catch (err) {
     statusEl.textContent = "Setup needed.";
@@ -220,7 +227,11 @@ sendBtn.addEventListener("click", () => {
       barFill.style.width = "100%";
       hide(progressEl);
       bookIdEl.textContent = String(result.bookId);
-      metaWarningsEl.textContent = result.metadataWarnings.join(" ") || "";
+      const notes = [
+        ...(snapshot.scrapeWarnings || []),
+        ...result.metadataWarnings,
+      ].filter(Boolean);
+      metaWarningsEl.textContent = notes.join(" ") || "";
       show(successEl);
       statusEl.textContent = "Done.";
     } catch (err) {

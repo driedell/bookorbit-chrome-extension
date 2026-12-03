@@ -27,6 +27,8 @@ export interface WorkSnapshot {
   complete?: boolean;
   coverUrl?: string;
   chapters: WorkChapter[];
+  /** Soft scrape issues (login walls, skipped chapters, rate limits). Shown in popup; not silent. */
+  scrapeWarnings?: string[];
 }
 
 export type ExtensionMessage =
