@@ -139,6 +139,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
     categories: meta.genres,
     characters: charactersFromProfile(profile),
     rating: meta.rating,
+    // Published = first chapter; Updated = most recent chapter (BookOrbit published* uses updatedAt).
     publishedAt: meta.publishedAt,
     updatedAt: meta.updatedAt,
     wordCount: meta.wordCount,

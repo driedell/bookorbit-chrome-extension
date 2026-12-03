@@ -14,16 +14,80 @@ export interface MetadataMapResult {
   linkFieldId?: number;
 }
 
-function parsePublishedDate(raw?: string): { publishedDate?: string; publishedYear?: number } {
+const MONTHS: Record<string, string> = {
+  jan: "01",
+  january: "01",
+  feb: "02",
+  february: "02",
+  mar: "03",
+  march: "03",
+  apr: "04",
+  april: "04",
+  may: "05",
+  jun: "06",
+  june: "06",
+  jul: "07",
+  july: "07",
+  aug: "08",
+  august: "08",
+  sep: "09",
+  sept: "09",
+  september: "09",
+  oct: "10",
+  october: "10",
+  nov: "11",
+  november: "11",
+  dec: "12",
+  december: "12",
+};
+
+/** Normalize scraped fanfic dates to BookOrbit publishedDate / publishedYear. */
+export function parsePublishedDate(raw?: string): { publishedDate?: string; publishedYear?: number } {
   if (!raw) return {};
   const iso = raw.trim();
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) {
-    return { publishedDate: `${m[1]}-${m[2]}-${m[3]}`, publishedYear: Number(m[1]) };
+  const ymd = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymd) {
+    return { publishedDate: `${ymd[1]}-${ymd[2]}-${ymd[3]}`, publishedYear: Number(ymd[1]) };
+  }
+  // ISO datetime
+  const ymdTime = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T\s]/);
+  if (ymdTime) {
+    return {
+      publishedDate: `${ymdTime[1]}-${ymdTime[2]}-${ymdTime[3]}`,
+      publishedYear: Number(ymdTime[1]),
+    };
+  }
+  // FFN-style: Jan 1, 2024 / January 1 2024
+  const mon = iso.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (mon) {
+    const mm = MONTHS[mon[1].toLowerCase()];
+    if (mm) {
+      const dd = mon[2].padStart(2, "0");
+      return { publishedDate: `${mon[3]}-${mm}-${dd}`, publishedYear: Number(mon[3]) };
+    }
+  }
+  // M/D/YYYY or MM/DD/YYYY
+  const us = iso.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (us) {
+    const mm = us[1].padStart(2, "0");
+    const dd = us[2].padStart(2, "0");
+    return { publishedDate: `${us[3]}-${mm}-${dd}`, publishedYear: Number(us[3]) };
   }
   const yearOnly = iso.match(/^(\d{4})$/);
   if (yearOnly) return { publishedYear: Number(yearOnly[1]) };
   return {};
+}
+
+/**
+ * BookOrbit published* comes from the most recent chapter publish/update date
+ * (`updatedAt`), not the work's first-chapter / start date.
+ */
+export function publicationDateForBookOrbit(work: {
+  publishedAt?: string;
+  updatedAt?: string;
+}): { publishedDate?: string; publishedYear?: number } {
+  const latest = work.updatedAt?.trim() || work.publishedAt?.trim() || undefined;
+  return parsePublishedDate(latest);
 }
 
 /** Only emit a short numeric label string; never free text or raw numbers. */
@@ -81,7 +145,7 @@ export function mapWorkToMetadata(
   fields: CustomMetadataFieldSummary[],
 ): MetadataMapResult {
   const warnings: string[] = [];
-  const dates = parsePublishedDate(work.publishedAt);
+  const dates = publicationDateForBookOrbit(work);
   const customMetadata: NonNullable<UpdateBookMetadataDto["customMetadata"]> = [];
 
   const linkField = findField(fields, libraryId, { label: LINK_FIELD_LABEL, type: "url" });

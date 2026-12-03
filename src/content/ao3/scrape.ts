@@ -81,6 +81,50 @@ export function parseComplete(doc: Document): boolean | undefined {
   return undefined;
 }
 
+/**
+ * AO3 work start (`dd.published`) vs latest chapter activity.
+ * WIP: `<dt class="status">Updated:</dt><dd class="status">YYYY-MM-DD</dd>`
+ * Done: `<dt class="status">Completed:</dt><dd class="status">YYYY-MM-DD</dd>`
+ * Prefer those over the first-chapter Published date for BookOrbit published*.
+ */
+export function parseAo3PublicationDates(doc: Document): {
+  publishedAt?: string;
+  updatedAt?: string;
+} {
+  const publishedAt =
+    textContent(
+      doc.querySelector("dl.stats dd.published") ||
+        doc.querySelector("dd.stats dl.stats dd.published") ||
+        doc.querySelector("dd.published"),
+    ) || undefined;
+
+  const updatedOnly =
+    textContent(
+      doc.querySelector("dl.stats dd.updated") ||
+        doc.querySelector("dd.stats dl.stats dd.updated") ||
+        doc.querySelector("dd.updated"),
+    ) || undefined;
+
+  const statusDt = textContent(
+    doc.querySelector("dl.stats dt.status") ||
+      doc.querySelector("dd.stats dl.stats dt.status") ||
+      doc.querySelector("dt.status"),
+  );
+  const statusDd =
+    textContent(
+      doc.querySelector("dl.stats dd.status") ||
+        doc.querySelector("dd.stats dl.stats dd.status") ||
+        doc.querySelector("dd.status"),
+    ) || undefined;
+
+  let updatedAt = updatedOnly;
+  if (!updatedAt && statusDd && /^(updated|completed):?$/i.test(statusDt)) {
+    updatedAt = statusDd;
+  }
+
+  return { publishedAt, updatedAt };
+}
+
 function parseSeries(doc: Document): { seriesName?: string; seriesIndex?: string } {
   const dd = metaDd(doc, "series");
   if (!dd) return {};
@@ -190,11 +234,7 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
   const relationships = tagsFromDd(metaDd(doc, "relationship"));
   const characters = tagsFromDd(metaDd(doc, "character"));
   const additionalTags = tagsFromDd(metaDd(doc, "freeform"));
-  const publishedAt =
-    textContent(doc.querySelector("dl.stats dd.published, .stats .published")) || undefined;
-  const updatedAt =
-    textContent(doc.querySelector("dl.stats dd.status, dl.stats dd.updated, .stats .status")) ||
-    undefined;
+  const { publishedAt, updatedAt } = parseAo3PublicationDates(doc);
   const series = parseSeries(doc);
   const chapters = discoverChapters(doc, externalId);
 

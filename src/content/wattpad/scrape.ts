@@ -23,6 +23,8 @@ interface WattpadPart {
   id: number;
   title: string;
   url?: string;
+  createDate?: string;
+  modifyDate?: string;
   text_url?: WattpadTextUrlField;
 }
 
@@ -34,11 +36,24 @@ interface WattpadStoryApi {
   url?: string;
   completed?: boolean;
   mature?: boolean;
+  createDate?: string;
+  modifyDate?: string;
   language?: { name?: string } | string;
   tags?: string[];
   user?: { name?: string; username?: string };
   parts?: WattpadPart[];
   numParts?: number;
+}
+
+/** Prefer the newest part create/modify date; fall back to story modify/create. */
+export function wattpadLatestChapterDate(story: WattpadStoryApi): string | undefined {
+  const partDates = (story.parts || [])
+    .flatMap((p) => [p.modifyDate, p.createDate])
+    .filter((d): d is string => Boolean(d && String(d).trim()));
+  if (partDates.length) {
+    return partDates.reduce((a, b) => (a > b ? a : b));
+  }
+  return story.modifyDate || story.createDate || undefined;
 }
 
 type FetchDiag = { step: string; detail: string };
@@ -111,12 +126,14 @@ async function fetchStoryApi(storyId: string): Promise<WattpadStoryApi> {
     "url",
     "completed",
     "mature",
+    "createDate",
+    "modifyDate",
     "language",
     "tags",
     "user(name,username)",
     "numParts",
     // text_url is an object { text: "https://…/apiv2/?m=storytext&id=…&page=" }
-    "parts(id,title,url,text_url(text))",
+    "parts(id,title,url,createDate,modifyDate,text_url(text))",
   ].join(",");
   return fetchJson<WattpadStoryApi>(
     `https://www.wattpad.com/api/v3/stories/${storyId}?fields=${encodeURIComponent(fields)}`,
@@ -400,6 +417,8 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
       warnings: [],
       rating: story.mature ? "Mature" : undefined,
       complete: story.completed,
+      publishedAt: story.createDate || undefined,
+      updatedAt: wattpadLatestChapterDate(story),
       coverUrl: story.cover,
       chapters,
     });

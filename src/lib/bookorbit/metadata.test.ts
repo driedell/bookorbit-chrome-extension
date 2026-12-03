@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { WorkSnapshot } from "../sites/types";
-import { LINK_FIELD_LABEL, mapWorkToMetadata, sanitizeSeriesIndex } from "./metadata";
+import {
+  LINK_FIELD_LABEL,
+  mapWorkToMetadata,
+  parsePublishedDate,
+  publicationDateForBookOrbit,
+  sanitizeSeriesIndex,
+} from "./metadata";
 import type { CustomMetadataFieldSummary } from "./types";
 
 const work: WorkSnapshot = {
@@ -20,6 +26,7 @@ const work: WorkSnapshot = {
   rating: "Mature",
   complete: true,
   publishedAt: "2020-01-15",
+  updatedAt: "2024-06-01",
   chapters: [],
 };
 
@@ -52,7 +59,8 @@ describe("mapWorkToMetadata", () => {
     expect(dto.description).toBe("S");
     expect(dto.tags).toEqual(["fluff"]);
     expect(dto.genres).toEqual(["Fandom X"]);
-    expect(dto.publishedDate).toBe("2020-01-15");
+    expect(dto.publishedDate).toBe("2024-06-01");
+    expect(dto.publishedYear).toBe(2024);
     expect(linkFieldId).toBe(10);
     expect(dto.customMetadata).toEqual([{ fieldId: 10, value: work.sourceUrl }]);
     expect(warnings.some((w) => w.includes("Warnings"))).toBe(true);
@@ -93,6 +101,25 @@ describe("mapWorkToMetadata", () => {
     expect(warnings[0]).toContain(LINK_FIELD_LABEL);
     expect(dto.customMetadata).toBeUndefined();
     expect(dto.genres).toEqual(["Fandom X"]);
+  });
+
+  it("prefers latest chapter date (updatedAt) over work start for published*", () => {
+    expect(publicationDateForBookOrbit(work)).toEqual({
+      publishedDate: "2024-06-01",
+      publishedYear: 2024,
+    });
+    expect(publicationDateForBookOrbit({ publishedAt: "2020-01-15" })).toEqual({
+      publishedDate: "2020-01-15",
+      publishedYear: 2020,
+    });
+    expect(parsePublishedDate("Jan 2, 2023")).toEqual({
+      publishedDate: "2023-01-02",
+      publishedYear: 2023,
+    });
+    expect(parsePublishedDate("3/4/2022")).toEqual({
+      publishedDate: "2022-03-04",
+      publishedYear: 2022,
+    });
   });
 
   it("emits seriesIndex only as a short numeric string", () => {
