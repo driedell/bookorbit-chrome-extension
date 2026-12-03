@@ -1,10 +1,15 @@
+import type { PollInterval } from "../update/types";
+
 export const DEFAULT_BASE_URL = "http://localhost:3000";
+export const DEFAULT_POLL_INTERVAL: PollInterval = "daily";
 
 export interface ExtensionSettings {
   baseUrl: string;
   apiKey: string;
   lastLibraryId?: number;
   lastFolderId?: number | null;
+  /** Light meta poll cadence (chrome.alarms). */
+  pollInterval: PollInterval;
 }
 
 const STORAGE_KEYS = {
@@ -12,7 +17,12 @@ const STORAGE_KEYS = {
   apiKey: "apiKey",
   lastLibraryId: "lastLibraryId",
   lastFolderId: "lastFolderId",
+  pollInterval: "pollInterval",
 } as const;
+
+export function normalizePollInterval(raw: unknown): PollInterval {
+  return raw === "weekly" ? "weekly" : "daily";
+}
 
 export function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
@@ -34,6 +44,7 @@ export async function loadSettings(): Promise<ExtensionSettings> {
     STORAGE_KEYS.apiKey,
     STORAGE_KEYS.lastLibraryId,
     STORAGE_KEYS.lastFolderId,
+    STORAGE_KEYS.pollInterval,
   ]);
   return {
     baseUrl: typeof stored.baseUrl === "string" && stored.baseUrl ? stored.baseUrl : DEFAULT_BASE_URL,
@@ -43,6 +54,7 @@ export async function loadSettings(): Promise<ExtensionSettings> {
       stored.lastFolderId === null || typeof stored.lastFolderId === "number"
         ? (stored.lastFolderId as number | null)
         : undefined,
+    pollInterval: normalizePollInterval(stored.pollInterval),
   };
 }
 
@@ -55,11 +67,15 @@ export async function saveSettings(partial: Partial<ExtensionSettings>): Promise
   if (partial.baseUrl !== undefined) {
     next.baseUrl = normalizeBaseUrl(partial.baseUrl);
   }
+  if (partial.pollInterval !== undefined) {
+    next.pollInterval = normalizePollInterval(partial.pollInterval);
+  }
   await chrome.storage.sync.set({
     [STORAGE_KEYS.baseUrl]: next.baseUrl,
     [STORAGE_KEYS.apiKey]: next.apiKey,
     [STORAGE_KEYS.lastLibraryId]: next.lastLibraryId ?? null,
     [STORAGE_KEYS.lastFolderId]: next.lastFolderId ?? null,
+    [STORAGE_KEYS.pollInterval]: next.pollInterval,
   });
   return next;
 }

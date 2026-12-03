@@ -8,6 +8,7 @@ import {
   normalizeBaseUrl,
   saveSettings,
 } from "../lib/bookorbit/settings";
+import type { PollInterval } from "../lib/update/types";
 
 const baseUrlInput = document.getElementById("baseUrl") as HTMLInputElement;
 const apiKeyInput = document.getElementById("apiKey") as HTMLInputElement;
@@ -15,9 +16,51 @@ const libraryEl = document.getElementById("library") as HTMLSelectElement;
 const form = document.getElementById("form") as HTMLFormElement;
 const testBtn = document.getElementById("test") as HTMLButtonElement;
 const ensureBtn = document.getElementById("ensureFields") as HTMLButtonElement;
+const checkNowBtn = document.getElementById("checkNow") as HTMLButtonElement;
+const pollDaily = document.getElementById("pollDaily") as HTMLInputElement;
+const pollWeekly = document.getElementById("pollWeekly") as HTMLInputElement;
+const pollStatusEl = document.getElementById("pollStatus")!;
 const messageEl = document.getElementById("message")!;
 
 let libraries: UploadCapabilitiesLibrary[] = [];
+
+function selectedPollInterval(): PollInterval {
+  return pollWeekly.checked ? "weekly" : "daily";
+}
+
+function setPollIntervalUi(interval: PollInterval) {
+  pollDaily.checked = interval !== "weekly";
+  pollWeekly.checked = interval === "weekly";
+}
+
+function setPollStatus(text: string) {
+  pollStatusEl.textContent = text;
+}
+
+async function refreshPollStatusUi() {
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "FANFIC_GET_POLL_STATUS" });
+    if (!res?.ok) return;
+    if (res.pollInterval) setPollIntervalUi(res.pollInterval);
+    const st = res.status;
+    if (st?.running) {
+      setPollStatus("Check running…");
+      return;
+    }
+    if (st?.lastSummary) {
+      const s = st.lastSummary;
+      const when = st.lastRunAt ? new Date(st.lastRunAt).toLocaleString() : "—";
+      const extra = s.detail ? ` ${s.detail}` : "";
+      setPollStatus(
+        `Last check ${when}: ${s.checked} checked, ${s.updates} update(s), ${s.errors} error(s), ${s.pulls || 0} pull(s).${extra}`,
+      );
+      return;
+    }
+    setPollStatus("No check run yet. Save a schedule or click Check now.");
+  } catch {
+    // SW may be waking
+  }
+}
 
 function setMessage(text: string, kind: "ok" | "err" | "") {
   messageEl.textContent = text;
@@ -61,6 +104,7 @@ async function init() {
   const settings = await loadSettings();
   baseUrlInput.value = settings.baseUrl || DEFAULT_BASE_URL;
   apiKeyInput.value = settings.apiKey;
+  setPollIntervalUi(settings.pollInterval);
   if (settings.apiKey.trim()) {
     try {
       await ensureHostPermission(settings.baseUrl);
@@ -70,6 +114,7 @@ async function init() {
       // leave selects disabled until Test/Save
     }
   }
+  await refreshPollStatusUi();
 }
 
 libraryEl.addEventListener("change", () => {
@@ -84,20 +129,69 @@ form.addEventListener("submit", (e) => {
       await ensureHostPermission(baseUrl);
       const apiKey = apiKeyInput.value.trim();
       const libraryId = libraryEl.value ? Number(libraryEl.value) : undefined;
+      const pollInterval = selectedPollInterval();
       // Preserve lastFolderId — folder is chosen in the popup.
       await saveSettings({
         baseUrl,
         apiKey,
         lastLibraryId: libraryId,
+        pollInterval,
       });
+      await chrome.runtime.sendMessage({ type: "FANFIC_SET_POLL_INTERVAL", pollInterval });
       baseUrlInput.value = baseUrl;
       if (apiKey) {
         const client = new BookOrbitClient(baseUrl, apiKey);
         await loadLibrariesIntoUi(client, libraryId);
       }
       setMessage("Saved.", "ok");
+      await refreshPollStatusUi();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : String(err), "err");
+    }
+  })();
+});
+
+for (const el of [pollDaily, pollWeekly]) {
+  el.addEventListener("change", () => {
+    void (async () => {
+      const pollInterval = selectedPollInterval();
+      try {
+        await saveSettings({ pollInterval });
+        await chrome.runtime.sendMessage({ type: "FANFIC_SET_POLL_INTERVAL", pollInterval });
+        setPollStatus(`Schedule set to ${pollInterval}.`);
+      } catch (err) {
+        setMessage(err instanceof Error ? err.message : String(err), "err");
+      }
+    })();
+  });
+}
+
+checkNowBtn.addEventListener("click", () => {
+  void (async () => {
+    checkNowBtn.disabled = true;
+    setPollStatus("Checking watched books (light meta only)…");
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "FANFIC_CHECK_NOW" });
+      if (!res?.ok) {
+        setMessage(res?.error || "Check now failed", "err");
+        setPollStatus("");
+        return;
+      }
+      const detail = res.detail ? ` ${res.detail}` : "";
+      const text = `Checked ${res.checked}, ${res.updates} update(s), ${res.errors} error(s), ${res.pulls || 0} pull(s).${detail}`;
+      setPollStatus(text);
+      setMessage(
+        res.watchesAvailable === false
+          ? "BookOrbit watches API not ready yet — nothing to check. Connection otherwise OK."
+          : text,
+        res.errors ? "err" : "ok",
+      );
+      await refreshPollStatusUi();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err), "err");
+      setPollStatus("");
+    } finally {
+      checkNowBtn.disabled = false;
     }
   })();
 });

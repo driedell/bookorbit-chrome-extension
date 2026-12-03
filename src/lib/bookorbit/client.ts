@@ -1,4 +1,10 @@
 import type {
+  FanficCheckResultBody,
+  FanficPendingPull,
+  FanficPullCompleteBody,
+  FanficWatch,
+} from "../update/types";
+import type {
   AuthMeResponse,
   BookDetail,
   BooksPage,
@@ -397,5 +403,130 @@ export class BookOrbitClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metadata),
     });
+  }
+
+  /**
+   * List watched fanfic books for light update checks.
+   * Returns [] when BookOrbit has not shipped the endpoint yet (404/501).
+   */
+  async listFanficWatches(): Promise<{ items: FanficWatch[]; available: boolean }> {
+    try {
+      const page = await this.request<{ items: FanficWatch[] }>("/fanfic/watches");
+      return { items: page?.items ?? [], available: true };
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return { items: [], available: false };
+      }
+      throw err;
+    }
+  }
+
+  async reportFanficCheckResult(bookId: number, body: FanficCheckResultBody): Promise<void> {
+    try {
+      await this.request(`/fanfic/watches/${bookId}/check-result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async listFanficPendingPulls(): Promise<{ items: FanficPendingPull[]; available: boolean }> {
+    try {
+      const page = await this.request<{ items: FanficPendingPull[] }>("/fanfic/watches/pending-pulls");
+      return { items: page?.items ?? [], available: true };
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return { items: [], available: false };
+      }
+      throw err;
+    }
+  }
+
+  async reportFanficPullComplete(bookId: number, body: FanficPullCompleteBody): Promise<void> {
+    try {
+      await this.request(`/fanfic/watches/${bookId}/pull-complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async reportFanficPullFailed(bookId: number, error: string): Promise<void> {
+    try {
+      await this.request(`/fanfic/watches/${bookId}/pull-failed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ error, at: new Date().toISOString() }),
+      });
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return;
+      }
+      // Non-fatal — Pull already failed.
+      console.warn("[Send to BookOrbit] pull-failed report error", err);
+    }
+  }
+
+  /**
+   * In-place EPUB byte replace (same book_files.id). Preferred for Pull.
+   * Throws BookOrbitApiError 404/501 until BookOrbit ships the endpoint —
+   * callers should fall back to {@link replaceBookEpub}.
+   *
+   * Contract: PUT /books/:bookId/files/:fileId/content (multipart `file`).
+   */
+  async replaceBookEpubInPlace(
+    bookId: number,
+    fileId: number,
+    file: Blob,
+    filename: string,
+    onProgress?: (detail: string) => void,
+  ): Promise<UploadResult> {
+    onProgress?.("Replacing EPUB in place…");
+    const form = new FormData();
+    form.append("file", file, filename);
+    const res = await fetch(`${this.apiRoot()}/books/${bookId}/files/${fileId}/content`, {
+      method: "PUT",
+      headers: this.headers(),
+      body: form,
+    });
+    if (!res.ok) {
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        body = undefined;
+      }
+      const message =
+        typeof body === "object" && body && "message" in body
+          ? String((body as { message: unknown }).message)
+          : `In-place replace failed (${res.status})`;
+      throw new BookOrbitApiError(message, res.status, body);
+    }
+    if (res.status === 204) {
+      return { bookId, filename, format: "epub", sizeBytes: file.size };
+    }
+    try {
+      const parsed = await this.parseJson<Partial<UploadResult>>(res);
+      return {
+        bookId: parsed.bookId ?? bookId,
+        filename: parsed.filename ?? filename,
+        format: parsed.format ?? "epub",
+        sizeBytes: parsed.sizeBytes ?? file.size,
+      };
+    } catch {
+      return { bookId, filename, format: "epub", sizeBytes: file.size };
+    }
   }
 }

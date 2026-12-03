@@ -135,3 +135,11 @@ export const REQUIRED_DELETE_PERMISSION = "library_delete_books";
 /** Needed to auto-create / enable fanfic custom metadata fields. */
 export const OPTIONAL_MANAGE_LIBRARIES_PERMISSION = "manage_libraries";
 export const UPLOAD_CHUNK_FALLBACK_BYTES = 16 * 1024 * 1024;
+
+/** Re-export update-scan DTOs used by the BookOrbit client. */
+export type {
+  FanficCheckResultBody,
+  FanficPendingPull,
+  FanficPullCompleteBody,
+  FanficWatch,
+} from "../update/types";

@@ -88,6 +88,28 @@
             Ensure fanfic fields
           </button>
         </div>
+
+        <h2 class="section-title">Fanfic update checks</h2>
+        <p class="hint">
+          Light metadata only (chapter count / updated / words). Does not download chapters or
+          replace EPUBs. Pull update from BookOrbit triggers a full scrape when you want it.
+          Chrome must be running for scheduled checks.
+        </p>
+        <fieldset class="poll-interval">
+          <legend>Check schedule</legend>
+          <label class="radio">
+            <input type="radio" name="pollInterval" id="pollDaily" value="daily" checked />
+            Daily
+          </label>
+          <label class="radio">
+            <input type="radio" name="pollInterval" id="pollWeekly" value="weekly" />
+            Weekly
+          </label>
+        </fieldset>
+        <div class="row">
+          <button type="button" id="checkNow" class="secondary">Check now</button>
+        </div>
+        <p id="pollStatus" class="hint poll-status" role="status"></p>
       </form>
 
       <p id="message" class="message" role="status"></p>
