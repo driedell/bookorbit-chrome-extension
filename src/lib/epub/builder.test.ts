@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
+import type { WorkSnapshot } from "../sites/types";
+import { buildEpub } from "./builder";
+import { escapeXml, sanitizeFilename } from "./sanitize";
+
+const sampleWork: WorkSnapshot = {
+  source: "ao3",
+  sourceUrl: "https://archiveofourown.org/works/123",
+  externalId: "123",
+  title: "Example Work",
+  authors: ["Author One"],
+  summary: "A short summary.",
+  language: "English",
+  tags: ["fluff"],
+  fandoms: ["Test Fandom"],
+  warnings: ["No Archive Warnings Apply"],
+  rating: "General Audiences",
+  chapters: [
+    {
+      index: 1,
+      title: "Beginning",
+      url: "https://archiveofourown.org/works/123/chapters/1",
+      html: "<p>Hello <em>world</em>.</p><script>alert(1)</script>",
+    },
+    {
+      index: 2,
+      title: "Middle",
+      url: "https://archiveofourown.org/works/123/chapters/2",
+      html: "<p>Chapter two.</p>",
+    },
+  ],
+};
+
+describe("sanitize helpers", () => {
+  it("escapes xml", () => {
+    expect(escapeXml(`A & B <C>`)).toBe("A &amp; B &lt;C&gt;");
+  });
+
+  it("sanitizes filenames", () => {
+    expect(sanitizeFilename(`Foo/Bar:Baz`)).toBe("FooBarBaz");
+  });
+});
+
+describe("buildEpub", () => {
+  it("produces a zip with mimetype, opf, nav, and chapters", async () => {
+    const result = await buildEpub(sampleWork);
+    expect(result.filename).toContain("Example Work");
+    expect(result.filename.endsWith(".epub")).toBe(true);
+    expect(result.sizeBytes).toBeGreaterThan(100);
+
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    expect(zip.file("mimetype")).toBeTruthy();
+    expect(await zip.file("mimetype")!.async("string")).toBe("application/epub+zip");
+    expect(zip.file("META-INF/container.xml")).toBeTruthy();
+    expect(zip.file("OEBPS/content.opf")).toBeTruthy();
+    expect(zip.file("OEBPS/nav.xhtml")).toBeTruthy();
+    expect(zip.file("OEBPS/toc.ncx")).toBeTruthy();
+    expect(zip.file("OEBPS/chapters/chapter-0001.xhtml")).toBeTruthy();
+    expect(zip.file("OEBPS/chapters/chapter-0002.xhtml")).toBeTruthy();
+
+    const nav = await zip.file("OEBPS/nav.xhtml")!.async("string");
+    expect(nav).toContain("Beginning");
+    expect(nav).toContain("Middle");
+
+    const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
+    expect(ch1).toContain("Hello");
+    expect(ch1.toLowerCase()).not.toContain("<script");
+  });
+});

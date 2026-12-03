@@ -1,0 +1,199 @@
+import JSZip from "jszip";
+import type { WorkSnapshot } from "../sites/types";
+import { escapeXml, sanitizeFilename, sanitizeHtmlToXhtml } from "./sanitize";
+
+export interface EpubBuildResult {
+  blob: Blob;
+  filename: string;
+  sizeBytes: number;
+}
+
+function chapterFilename(index: number): string {
+  return `chapters/chapter-${String(index).padStart(4, "0")}.xhtml`;
+}
+
+function buildChapterXhtml(title: string, bodyHtml: string): string {
+  const safeTitle = escapeXml(title);
+  const body = sanitizeHtmlToXhtml(bodyHtml);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>${safeTitle}</title>
+  <link rel="stylesheet" type="text/css" href="../styles/stylesheet.css"/>
+</head>
+<body>
+  <section epub:type="chapter">
+    <h1>${safeTitle}</h1>
+    ${body}
+  </section>
+</body>
+</html>`;
+}
+
+function buildNav(work: WorkSnapshot): string {
+  const items = work.chapters
+    .map(
+      (ch) =>
+        `      <li><a href="${chapterFilename(ch.index)}">${escapeXml(ch.title || `Chapter ${ch.index}`)}</a></li>`,
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Table of Contents</title>
+</head>
+<body>
+  <nav epub:type="toc" id="toc">
+    <h1>Table of Contents</h1>
+    <ol>
+${items}
+    </ol>
+  </nav>
+</body>
+</html>`;
+}
+
+function buildNcx(work: WorkSnapshot, bookId: string): string {
+  const navPoints = work.chapters
+    .map(
+      (ch, i) => `    <navPoint id="navPoint-${ch.index}" playOrder="${i + 1}">
+      <navLabel><text>${escapeXml(ch.title || `Chapter ${ch.index}`)}</text></navLabel>
+      <content src="${chapterFilename(ch.index)}"/>
+    </navPoint>`,
+    )
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head>
+    <meta name="dtb:uid" content="${escapeXml(bookId)}"/>
+    <meta name="dtb:depth" content="1"/>
+    <meta name="dtb:totalPageCount" content="0"/>
+    <meta name="dtb:maxPageNumber" content="0"/>
+  </head>
+  <docTitle><text>${escapeXml(work.title)}</text></docTitle>
+  <navMap>
+${navPoints}
+  </navMap>
+</ncx>`;
+}
+
+function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string {
+  const creators = (work.authors.length ? work.authors : ["Unknown"])
+    .map((a) => `    <dc:creator>${escapeXml(a)}</dc:creator>`)
+    .join("\n");
+  const language = escapeXml(work.language || "en");
+  const description = work.summary ? `    <dc:description>${escapeXml(work.summary)}</dc:description>\n` : "";
+  const source = `    <dc:source>${escapeXml(work.sourceUrl)}</dc:source>\n`;
+  const manifestChapters = work.chapters
+    .map(
+      (ch) =>
+        `    <item id="chapter-${ch.index}" href="${chapterFilename(ch.index)}" media-type="application/xhtml+xml"/>`,
+    )
+    .join("\n");
+  const spine = work.chapters.map((ch) => `    <itemref idref="chapter-${ch.index}"/>`).join("\n");
+  const coverMeta = hasCover ? `    <meta name="cover" content="cover-image"/>\n` : "";
+  const coverItem = hasCover
+    ? `    <item id="cover-image" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>\n`
+    : "";
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="3.0" xml:lang="${language}">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:identifier id="BookId">${escapeXml(bookId)}</dc:identifier>
+    <dc:title>${escapeXml(work.title)}</dc:title>
+${creators}
+    <dc:language>${language}</dc:language>
+${description}${source}${coverMeta}    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="css" href="styles/stylesheet.css" media-type="text/css"/>
+${coverItem}${manifestChapters}
+  </manifest>
+  <spine toc="ncx">
+${spine}
+  </spine>
+</package>`;
+}
+
+const STYLESHEET = `body {
+  font-family: serif;
+  line-height: 1.5;
+  margin: 1em;
+}
+h1 { font-size: 1.4em; margin-bottom: 0.8em; }
+p { margin: 0.6em 0; }
+`;
+
+async function maybeFetchCover(coverUrl?: string): Promise<Uint8Array | null> {
+  if (!coverUrl) return null;
+  try {
+    const res = await fetch(coverUrl);
+    if (!res.ok) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.length ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
+  if (!work.chapters.length) {
+    throw new Error("Cannot build EPUB: no chapters");
+  }
+  for (const ch of work.chapters) {
+    if (!ch.html?.trim()) {
+      throw new Error(`Chapter ${ch.index} has no HTML content`);
+    }
+  }
+
+  const bookId = `${work.source}:${work.externalId}`;
+  const coverBytes = await maybeFetchCover(work.coverUrl);
+  const zip = new JSZip();
+
+  zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+  zip.folder("META-INF")?.file(
+    "container.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`,
+  );
+
+  const oebps = zip.folder("OEBPS");
+  if (!oebps) throw new Error("Failed to create OEBPS folder");
+
+  oebps.file("content.opf", buildOpf(work, bookId, Boolean(coverBytes)));
+  oebps.file("nav.xhtml", buildNav(work));
+  oebps.file("toc.ncx", buildNcx(work, bookId));
+  oebps.folder("styles")?.file("stylesheet.css", STYLESHEET);
+
+  if (coverBytes) {
+    oebps.folder("images")?.file("cover.jpg", coverBytes);
+  }
+
+  for (const ch of work.chapters) {
+    oebps.file(
+      chapterFilename(ch.index),
+      buildChapterXhtml(ch.title || `Chapter ${ch.index}`, ch.html || ""),
+    );
+  }
+
+  const blob = await zip.generateAsync({
+    type: "blob",
+    mimeType: "application/epub+zip",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+
+  const author = work.authors[0] || "Unknown";
+  const filename = `${sanitizeFilename(work.title)} - ${sanitizeFilename(author)}.epub`;
+  return { blob, filename, sizeBytes: blob.size };
+}

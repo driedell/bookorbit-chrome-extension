@@ -1,0 +1,240 @@
+import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
+
+function textContent(el: Element | null | undefined): string {
+  return (el?.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+function metaDd(groupClass: string): Element | null {
+  const dt = document.querySelector(`dl.work.meta dt.${groupClass}, .work.meta dt.${groupClass}`);
+  return dt?.nextElementSibling ?? null;
+}
+
+function tagsFromDd(dd: Element | null): string[] {
+  if (!dd) return [];
+  return Array.from(dd.querySelectorAll("a.tag"))
+    .map((a) => textContent(a))
+    .filter(Boolean);
+}
+
+function parseWordCount(): number | undefined {
+  const stats = document.querySelector("dl.stats dd.words, .stats .words");
+  const raw = textContent(stats).replace(/,/g, "");
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+function parseComplete(): boolean | undefined {
+  const chaptersDd = document.querySelector("dl.stats dd.chapters, .stats .chapters");
+  const raw = textContent(chaptersDd);
+  if (!raw) return undefined;
+  const m = raw.match(/^(\d+)\s*\/\s*(\d+|\\?)$/);
+  if (!m) return undefined;
+  if (m[2] === "?") return false;
+  return m[1] === m[2];
+}
+
+function parseSeries(): { seriesName?: string; seriesIndex?: number } {
+  const dd = metaDd("series");
+  if (!dd) return {};
+  const link = dd.querySelector("a");
+  const seriesName = textContent(link) || undefined;
+  const positionText = textContent(dd);
+  const m = positionText.match(/Part\s+(\d+)/i);
+  return {
+    seriesName,
+    seriesIndex: m ? Number(m[1]) : undefined,
+  };
+}
+
+function workIdFromLocation(): string {
+  const m = location.pathname.match(/\/works\/(\d+)/);
+  if (!m) throw new Error("Not on an AO3 work page");
+  return m[1];
+}
+
+function canonicalWorkUrl(workId: string): string {
+  return `https://archiveofourown.org/works/${workId}`;
+}
+
+function chapterBodyHtml(doc: Document = document): string {
+  const chapter = doc.querySelector("#chapters .userstuff, div.userstuff[role='article'], .chapter .userstuff");
+  if (chapter) return chapter.innerHTML;
+  // Full-work view: multiple chapter blocks
+  const blocks = Array.from(doc.querySelectorAll("#chapters .chapter"));
+  if (blocks.length) {
+    return blocks.map((b) => b.querySelector(".userstuff")?.innerHTML || b.innerHTML).join("\n");
+  }
+  return "";
+}
+
+function discoverChapters(workId: string): WorkChapter[] {
+  const select = document.querySelector<HTMLSelectElement>("#selected_id, #chapter_index select");
+  if (select && select.options.length > 0) {
+    return Array.from(select.options)
+      .filter((opt) => opt.value)
+      .map((opt, i) => {
+        const value = opt.value;
+        const url = value.startsWith("http")
+          ? value
+          : value.includes("/chapters/")
+            ? `https://archiveofourown.org${value.startsWith("/") ? "" : "/"}${value}`
+            : `https://archiveofourown.org/works/${workId}/chapters/${value}`;
+        const label = textContent(opt) || `Chapter ${i + 1}`;
+        const title = label.replace(/^\d+\.\s*/, "");
+        return { index: i + 1, title, url };
+      });
+  }
+
+  const chapterLinks = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>("ol.chapter .index a, #chapter_index a"),
+  );
+  if (chapterLinks.length) {
+    return chapterLinks.map((a, i) => ({
+      index: i + 1,
+      title: textContent(a) || `Chapter ${i + 1}`,
+      url: a.href,
+    }));
+  }
+
+  // Single-chapter work
+  return [
+    {
+      index: 1,
+      title: textContent(document.querySelector(".chapter .title, h3.title")) || "Chapter 1",
+      url: canonicalWorkUrl(workId),
+    },
+  ];
+}
+
+async function fetchDocument(url: string): Promise<Document> {
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) throw new Error(`Failed to fetch chapter (${res.status}): ${url}`);
+  const html = await res.text();
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+function extractChapterFromDoc(doc: Document, fallbackTitle: string, index: number, url: string): WorkChapter {
+  const titleEl = doc.querySelector(".chapter .title, h3.title, h2.heading");
+  let title = textContent(titleEl) || fallbackTitle;
+  title = title.replace(/^Chapter\s+\d+:\s*/i, "").trim() || fallbackTitle;
+  const html = chapterBodyHtml(doc);
+  if (!html.trim()) {
+    throw new Error(`Empty chapter body for chapter ${index}`);
+  }
+  return { index, title, url, html };
+}
+
+export function scrapeWorkMetadata(): WorkSnapshot {
+  const externalId = workIdFromLocation();
+  const title =
+    textContent(document.querySelector("h2.title.heading, .work.meta + .preface h2.title, h2.title")) ||
+    "Untitled";
+  const authors = Array.from(document.querySelectorAll('a[rel="author"]'))
+    .map((a) => textContent(a))
+    .filter(Boolean);
+  const summary = textContent(document.querySelector(".summary .userstuff, .preface .summary .userstuff"));
+  const language = textContent(metaDd("language")) || undefined;
+  const rating = tagsFromDd(metaDd("rating"))[0];
+  const warnings = tagsFromDd(metaDd("warning"));
+  const fandoms = tagsFromDd(metaDd("fandom"));
+  const freeform = [
+    ...tagsFromDd(metaDd("category")),
+    ...tagsFromDd(metaDd("relationship")),
+    ...tagsFromDd(metaDd("character")),
+    ...tagsFromDd(metaDd("freeform")),
+  ];
+  const publishedAt = textContent(document.querySelector("dl.stats dd.published, .stats .published")) || undefined;
+  const updatedAt =
+    textContent(document.querySelector("dl.stats dd.status, dl.stats dd.updated, .stats .status")) || undefined;
+  const series = parseSeries();
+  const chapters = discoverChapters(externalId);
+
+  return {
+    source: "ao3",
+    sourceUrl: canonicalWorkUrl(externalId),
+    externalId,
+    title,
+    authors: authors.length ? authors : ["Anonymous"],
+    summary,
+    language,
+    tags: freeform,
+    fandoms,
+    warnings,
+    rating,
+    seriesName: series.seriesName,
+    seriesIndex: series.seriesIndex,
+    publishedAt,
+    updatedAt,
+    wordCount: parseWordCount(),
+    complete: parseComplete(),
+    chapters,
+  };
+}
+
+export async function scrapeWorkWithChapters(
+  includeChapterHtml = true,
+  onProgress?: (detail: string, percent?: number) => void,
+): Promise<WorkSnapshot> {
+  const snapshot = scrapeWorkMetadata();
+  if (!includeChapterHtml) return snapshot;
+
+  // Prefer full-work view when multi-chapter
+  if (snapshot.chapters.length > 1) {
+    try {
+      onProgress?.("Fetching full work…", 5);
+      const fullUrl = `${snapshot.sourceUrl}?view_full_work=true`;
+      const doc = await fetchDocument(fullUrl);
+      const chapterBlocks = Array.from(doc.querySelectorAll("#chapters .chapter"));
+      if (chapterBlocks.length >= snapshot.chapters.length) {
+        snapshot.chapters = chapterBlocks.map((block, i) => {
+          const titleEl = block.querySelector(".title, h3.title");
+          const body = block.querySelector(".userstuff");
+          const meta = snapshot.chapters[i];
+          return {
+            index: i + 1,
+            title: textContent(titleEl) || meta?.title || `Chapter ${i + 1}`,
+            url: meta?.url || snapshot.sourceUrl,
+            html: body?.innerHTML || block.innerHTML,
+          };
+        });
+        onProgress?.("Chapters loaded from full work", 100);
+        return snapshot;
+      }
+    } catch {
+      // Fall through to per-chapter fetch
+    }
+  }
+
+  const filled: WorkChapter[] = [];
+  for (let i = 0; i < snapshot.chapters.length; i++) {
+    const ch = snapshot.chapters[i];
+    const percent = Math.round(((i + 1) / snapshot.chapters.length) * 100);
+    onProgress?.(`Fetching chapter ${i + 1}/${snapshot.chapters.length}…`, percent);
+
+    // Current page may already be this chapter
+    if (
+      snapshot.chapters.length === 1 ||
+      location.href.includes(`/chapters/${ch.url.split("/").pop()}`) ||
+      (i === 0 && location.pathname.match(/\/works\/\d+\/?$/))
+    ) {
+      try {
+        const html = chapterBodyHtml(document);
+        if (html.trim() && snapshot.chapters.length === 1) {
+          filled.push({ ...ch, html });
+          continue;
+        }
+      } catch {
+        // fetch below
+      }
+    }
+
+    const doc = await fetchDocument(ch.url);
+    filled.push(extractChapterFromDoc(doc, ch.title, ch.index, ch.url));
+    // Soft rate limit
+    if (i < snapshot.chapters.length - 1) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  snapshot.chapters = filled;
+  return snapshot;
+}

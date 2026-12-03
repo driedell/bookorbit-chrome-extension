@@ -1,0 +1,81 @@
+export interface AuthMeResponse {
+  id: number;
+  username: string;
+  name?: string | null;
+  email?: string | null;
+  authenticationMethod?: string;
+  permissions: string[];
+  isSuperuser?: boolean;
+}
+
+export interface UploadCapabilitiesLibrary {
+  id: number;
+  name: string;
+  allowedFormats: string[];
+  organizationMode: "book_per_file" | "book_per_folder";
+  folders: { id: number; name: string }[];
+}
+
+export interface UploadCapabilitiesResponse {
+  maxFileSizeBytes: number;
+  chunkSizeBytes: number;
+  supportedFormats: string[];
+  canUploadToLibrary: boolean;
+  canUseBookDock: boolean;
+  libraries: UploadCapabilitiesLibrary[];
+}
+
+export interface UploadResult {
+  bookId: number;
+  filename: string;
+  format: string;
+  sizeBytes: number;
+}
+
+export interface CreateUploadSessionRequest {
+  filename: string;
+  sizeBytes: number;
+  idempotencyKey: string;
+  target: { kind: "library"; libraryId: number; folderId?: number };
+  contentType?: string;
+}
+
+export interface UploadSessionResponse {
+  id: string;
+  filename: string;
+  sizeBytes: number;
+  receivedBytes: number;
+  chunkSizeBytes: number;
+  status: string;
+  bookId?: number | null;
+  errorMessage?: string | null;
+}
+
+export type CustomMetadataFieldType = "text" | "url" | "number" | "date" | "boolean";
+
+export interface CustomMetadataFieldSummary {
+  id: number;
+  label: string;
+  type: CustomMetadataFieldType;
+  displayOrder: number;
+  archivedAt: string | null;
+  enabledLibraryIds: number[];
+}
+
+export interface UpdateBookMetadataDto {
+  title?: string;
+  authors?: string[];
+  description?: string;
+  language?: string;
+  tags?: string[];
+  genres?: string[];
+  seriesName?: string | null;
+  seriesIndex?: number | null;
+  publishedDate?: string | null;
+  publishedYear?: number | null;
+  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;
+}
+
+export const REQUIRED_UPLOAD_PERMISSION = "library_upload";
+export const REQUIRED_METADATA_PERMISSION = "library_edit_metadata";
+export const UPLOAD_CHUNK_FALLBACK_BYTES = 16 * 1024 * 1024;

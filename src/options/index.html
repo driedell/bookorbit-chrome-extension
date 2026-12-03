@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Send to BookOrbit — Options</title>
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <p class="eyebrow">Send to BookOrbit</p>
+        <h1>Connection</h1>
+        <p class="lede">
+          Paste a BookOrbit write API key with <code>library_upload</code> and
+          <code>library_edit_metadata</code>. No in-extension login.
+        </p>
+      </header>
+
+      <form id="form" class="form">
+        <label>
+          BookOrbit base URL
+          <input id="baseUrl" type="url" placeholder="http://localhost:3000" autocomplete="off" />
+        </label>
+        <label>
+          API key
+          <input id="apiKey" type="password" placeholder="bok_…" autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="row">
+          <button type="submit" id="save">Save</button>
+          <button type="button" id="test" class="secondary">Test connection</button>
+        </div>
+      </form>
+
+      <p id="message" class="message" role="status"></p>
+
+      <section class="help">
+        <h2>Library setup for source links</h2>
+        <p>
+          Create a custom metadata field of type <strong>Link</strong> with display name
+          <strong>Link</strong>, and enable it on libraries you upload into. The extension stores the
+          fanfic work URL there after send.
+        </p>
+        <p>
+          Optional text fields named <strong>Fandoms</strong>, <strong>Warnings</strong>, and
+          <strong>Rating</strong> are filled when present. Prefixed tags are not used.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

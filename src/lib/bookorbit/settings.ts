@@ -1,0 +1,76 @@
+export const DEFAULT_BASE_URL = "http://localhost:3000";
+
+export interface ExtensionSettings {
+  baseUrl: string;
+  apiKey: string;
+  lastLibraryId?: number;
+  lastFolderId?: number | null;
+}
+
+const STORAGE_KEYS = {
+  baseUrl: "baseUrl",
+  apiKey: "apiKey",
+  lastLibraryId: "lastLibraryId",
+  lastFolderId: "lastFolderId",
+} as const;
+
+export function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return DEFAULT_BASE_URL;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("Base URL must be http or https");
+    }
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+}
+
+export async function loadSettings(): Promise<ExtensionSettings> {
+  const stored = await chrome.storage.sync.get([
+    STORAGE_KEYS.baseUrl,
+    STORAGE_KEYS.apiKey,
+    STORAGE_KEYS.lastLibraryId,
+    STORAGE_KEYS.lastFolderId,
+  ]);
+  return {
+    baseUrl: typeof stored.baseUrl === "string" && stored.baseUrl ? stored.baseUrl : DEFAULT_BASE_URL,
+    apiKey: typeof stored.apiKey === "string" ? stored.apiKey : "",
+    lastLibraryId: typeof stored.lastLibraryId === "number" ? stored.lastLibraryId : undefined,
+    lastFolderId:
+      stored.lastFolderId === null || typeof stored.lastFolderId === "number"
+        ? (stored.lastFolderId as number | null)
+        : undefined,
+  };
+}
+
+export async function saveSettings(partial: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
+  const current = await loadSettings();
+  const next: ExtensionSettings = {
+    ...current,
+    ...partial,
+  };
+  if (partial.baseUrl !== undefined) {
+    next.baseUrl = normalizeBaseUrl(partial.baseUrl);
+  }
+  await chrome.storage.sync.set({
+    [STORAGE_KEYS.baseUrl]: next.baseUrl,
+    [STORAGE_KEYS.apiKey]: next.apiKey,
+    [STORAGE_KEYS.lastLibraryId]: next.lastLibraryId ?? null,
+    [STORAGE_KEYS.lastFolderId]: next.lastFolderId ?? null,
+  });
+  return next;
+}
+
+/** Ensure the extension can call the configured BookOrbit origin. */
+export async function ensureHostPermission(baseUrl: string): Promise<void> {
+  const origin = `${new URL(normalizeBaseUrl(baseUrl)).origin}/*`;
+  const have = await chrome.permissions.contains({ origins: [origin] });
+  if (have) return;
+  const granted = await chrome.permissions.request({ origins: [origin] });
+  if (!granted) {
+    throw new Error(`Host permission denied for ${origin}. Grant access when prompted.`);
+  }
+}
