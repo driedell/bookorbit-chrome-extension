@@ -325,12 +325,111 @@ export async function pullFanficUpdate(opts: {
   }
 }
 
+export interface DrainPendingPullsOpts {
+  /** When set, only pull this book from the pending queue (wake-on-click). */
+  bookId?: number;
+  onProgress?: PullProgressFn;
+}
+
+/**
+ * Resolve linkUrl/libraryId for a book-scoped Pull wake.
+ * Prefers GET /books/:bookId/fanfic-watch; falls back to pendingPull list with
+ * short retries (requestPull → sendMessage race).
+ */
+export async function resolvePullTarget(bookId: number): Promise<{
+  bookId: number;
+  linkUrl: string;
+  libraryId: number;
+  site?: FanficSite;
+}> {
+  const settings = await loadSettings();
+  if (!settings.apiKey.trim()) {
+    throw new Error("No API key configured. Open Options and paste a BookOrbit write API key.");
+  }
+  // External wake has no user gesture — never call permissions.request here.
+  await ensureHostPermission(settings.baseUrl, { requestIfMissing: false });
+  const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
+
+  const fromWatch = await client.getFanficWatch(bookId);
+  if (fromWatch?.sourceUrl && !fromWatch.pullUnsupported) {
+    return {
+      bookId,
+      linkUrl: fromWatch.sourceUrl,
+      libraryId: fromWatch.libraryId,
+      site: fromWatch.site,
+    };
+  }
+  if (fromWatch?.pullUnsupported) {
+    throw new Error(`Pull is unsupported for book ${bookId}`);
+  }
+
+  // Brief retries: BookOrbit may sendMessage right after requestPull commits.
+  const delaysMs = [0, 250, 500, 1000];
+  for (const delay of delaysMs) {
+    if (delay > 0) await sleep(delay);
+    const { items, available } = await client.listFanficWatches({ pendingPull: true });
+    if (!available) {
+      throw new Error("BookOrbit fanfic-watches API not available yet (404/501).");
+    }
+    const match = items.find((w) => w.bookId === bookId && w.sourceUrl && !w.pullUnsupported);
+    if (match?.sourceUrl) {
+      return {
+        bookId,
+        linkUrl: match.sourceUrl,
+        libraryId: match.libraryId,
+        site: match.site,
+      };
+    }
+  }
+
+  throw new Error(
+    `No pullable fanfic watch found for book ${bookId}. Is Watch enabled with a Link URL?`,
+  );
+}
+
+/**
+ * Book-scoped wake: resolve watch (if needed) and run quiet/offscreen Pull.
+ * Used by FANFIC_PULL_UPDATE from BookOrbit Details (`bookId` only).
+ */
+export async function wakeFanficPull(opts: {
+  bookId: number;
+  linkUrl?: string;
+  libraryId?: number;
+  onProgress?: PullProgressFn;
+}): Promise<PullResult> {
+  const { bookId, onProgress } = opts;
+  if (opts.linkUrl && opts.libraryId != null) {
+    return pullFanficUpdate({
+      bookId,
+      linkUrl: opts.linkUrl,
+      libraryId: opts.libraryId,
+      onProgress,
+    });
+  }
+  const target = await resolvePullTarget(bookId);
+  return pullFanficUpdate({
+    bookId: target.bookId,
+    linkUrl: target.linkUrl,
+    libraryId: target.libraryId,
+    site: target.site,
+    onProgress,
+  });
+}
+
 /** Drain BookOrbit pending-pull queue (GET /fanfic-watches?pendingPull=true). */
-export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
+export async function drainPendingPulls(
+  onProgressOrOpts?: PullProgressFn | DrainPendingPullsOpts,
+): Promise<{
   pulls: number;
   errors: number;
   available: boolean;
 }> {
+  const opts: DrainPendingPullsOpts =
+    typeof onProgressOrOpts === "function"
+      ? { onProgress: onProgressOrOpts }
+      : (onProgressOrOpts ?? {});
+  const { bookId, onProgress } = opts;
+
   const settings = await loadSettings();
   if (!settings.apiKey.trim()) {
     return { pulls: 0, errors: 0, available: false };
@@ -345,12 +444,25 @@ export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
 
   const sorted = [...items]
     .filter((w) => w.sourceUrl && !w.pullUnsupported)
+    .filter((w) => (bookId != null ? w.bookId === bookId : true))
     .sort((a, b) => {
       const sa = resolveSite(a.sourceUrl, a.site);
       const sb = resolveSite(b.sourceUrl, b.site);
       const o = sourcePollOrder(sa) - sourcePollOrder(sb);
       return o !== 0 ? o : a.bookId - b.bookId;
     });
+
+  if (bookId != null && !sorted.length) {
+    // Book-scoped wake with empty pending queue: try direct resolve (race / already listed).
+    try {
+      onProgress?.("pull", `Pulling book ${bookId}…`);
+      await wakeFanficPull({ bookId, onProgress });
+      return { pulls: 1, errors: 0, available };
+    } catch (err) {
+      console.warn("[Send to BookOrbit] book-scoped pending pull failed", bookId, err);
+      return { pulls: 0, errors: 1, available };
+    }
+  }
 
   let pulls = 0;
   let errors = 0;

@@ -1,7 +1,7 @@
 import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
 import { syncAllFanficAlarms } from "../lib/update/alarms";
 import { getPollStatus, runLightPoll } from "../lib/update/poll";
-import { drainPendingPulls, pullFanficUpdate } from "../lib/update/pull";
+import { drainPendingPulls, wakeFanficPull } from "../lib/update/pull";
 import { readPullProgress } from "../lib/update/pull-progress";
 import {
   FANFIC_PENDING_PULL_ALARM,
@@ -90,7 +90,9 @@ async function handleFanficMessage(
       return { ok: true, pollInterval };
     }
     case "FANFIC_DRAIN_PENDING_PULLS": {
-      const pulls = await drainPendingPulls();
+      const pulls = await drainPendingPulls(
+        message.bookId != null ? { bookId: message.bookId } : undefined,
+      );
       return {
         ok: true,
         pulls: pulls.pulls,
@@ -102,7 +104,9 @@ async function handleFanficMessage(
       const light = await runLightPoll(
         message.bookId != null ? { bookId: message.bookId } : undefined,
       );
-      const pulls = await drainPendingPulls();
+      const pulls = await drainPendingPulls(
+        message.bookId != null ? { bookId: message.bookId } : undefined,
+      );
       return {
         ok: true,
         checked: light.checked,
@@ -114,10 +118,12 @@ async function handleFanficMessage(
       };
     }
     case "FANFIC_PULL_UPDATE": {
-      if (!message.bookId || !message.linkUrl || !message.libraryId) {
-        return { ok: false, error: "bookId, linkUrl, and libraryId are required" };
+      if (!message.bookId) {
+        return { ok: false, error: "bookId is required" };
       }
-      const result = await pullFanficUpdate({
+      // BookOrbit may send only bookId after requestPull; resolve link/library
+      // and run quiet/offscreen Pull + pull-progress POSTs immediately.
+      const result = await wakeFanficPull({
         bookId: message.bookId,
         linkUrl: message.linkUrl,
         libraryId: message.libraryId,
@@ -129,6 +135,7 @@ async function handleFanficMessage(
         replacedInPlace: result.replacedInPlace,
         filename: result.filename,
         resume: result.resume,
+        fetchMode: result.fetchMode,
       };
     }
     default:

@@ -5,7 +5,7 @@ export default defineManifest({
   name: "Send to BookOrbit",
   description:
     "Send AO3, FanFiction.net, and Wattpad works to your BookOrbit library as EPUB.",
-  version: "0.3.22",
+  version: "0.3.23",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

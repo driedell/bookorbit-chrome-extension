@@ -432,6 +432,23 @@ export class BookOrbitClient {
     }
   }
 
+  /**
+   * GET /books/:bookId/fanfic-watch — used by wake-on-click Pull when BookOrbit
+   * only sends `{ type: "FANFIC_PULL_UPDATE", bookId }`.
+   * Returns null when no watch / endpoint missing (404/501).
+   */
+  async getFanficWatch(bookId: number): Promise<FanficWatch | null> {
+    try {
+      const watch = await this.request<FanficWatch | null>(`/books/${bookId}/fanfic-watch`);
+      return watch ?? null;
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
   /** POST /books/:bookId/fanfic-watch/report-update after a light meta check. */
   async reportFanficWatchUpdate(bookId: number, body: FanficReportUpdateBody): Promise<void> {
     try {

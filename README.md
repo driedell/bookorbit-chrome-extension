@@ -98,7 +98,7 @@ Without BookOrbit running, you can still build (`npm run build`), unit-test (`np
 - `offscreen` — light meta + quiet AO3 Pull scrape without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit for Pull / Check now / pull-progress messages
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for immediate Pull wake (`FANFIC_PULL_UPDATE` with `bookId`, or `FANFIC_DRAIN_PENDING_PULLS`), Check now, and pull-progress messages. 1-minute pending-pull drain remains the fallback if the page message fails.
 
 ## Out of scope
 

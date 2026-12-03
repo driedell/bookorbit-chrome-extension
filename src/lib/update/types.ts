@@ -128,8 +128,14 @@ export interface PollRunSummary {
 export type FanficRuntimeMessage =
   | { type: "FANFIC_PING" }
   | { type: "FANFIC_CHECK_NOW"; bookId?: number }
-  | { type: "FANFIC_DRAIN_PENDING_PULLS" }
-  | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl: string; libraryId: number }
+  /** Optional bookId = book-scoped drain (wake-on-click fallback). */
+  | { type: "FANFIC_DRAIN_PENDING_PULLS"; bookId?: number }
+  /**
+   * Wake quiet Pull for one book. BookOrbit Details may send only `bookId`
+   * after requestPull; linkUrl/libraryId are optional when the extension can
+   * resolve them from GET fanfic-watch / pendingPull queue.
+   */
+  | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl?: string; libraryId?: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
   | { type: "FANFIC_GET_PULL_PROGRESS"; bookId?: number }
   | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval };
