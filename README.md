@@ -6,7 +6,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
 - Options: base URL, API key guidance, default **library**, Ensure fanfic fields; popup picks **folder** (remembered)
-- Fanfic update checks: Daily/Weekly light meta poll + **Check now**; reports update-available to BookOrbit; **Pull update** full-scrapes on demand (AO3 → FFN → Wattpad)
+- Fanfic update checks: Daily/Weekly light meta poll + **Check now**; reports update-available to BookOrbit; **Pull update** full-scrapes on demand (AO3 → FFN → Wattpad). Pending Pull queue is drained every ~1 minute while Chrome runs (and on popup open / Check now)
 - Validates the key with `GET /api/v1/auth/me`
 - Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)

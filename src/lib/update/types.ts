@@ -79,11 +79,20 @@ export interface PollRunSummary {
 export type FanficRuntimeMessage =
   | { type: "FANFIC_PING" }
   | { type: "FANFIC_CHECK_NOW"; bookId?: number }
+  | { type: "FANFIC_DRAIN_PENDING_PULLS" }
   | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl: string; libraryId: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
   | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval };
 
+/** Light meta poll cadence (Daily / Weekly). */
 export const FANFIC_POLL_ALARM = "fanfic-update-poll";
+/**
+ * Short-interval drain of GET /fanfic-watches?pendingPull=true while Chrome runs.
+ * Chrome alarms periodInMinutes minimum is 1.
+ */
+export const FANFIC_PENDING_PULL_ALARM = "fanfic-pending-pull";
+/** Minutes between pending-pull queue polls (contract: short interval while Chrome runs). */
+export const PENDING_PULL_PERIOD_MINUTES = 1;
 export const FANFIC_POLL_STATUS_KEY = "fanficPollStatus";
 
 export interface FanficPollStatus {

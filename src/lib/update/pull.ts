@@ -183,7 +183,8 @@ export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
   if (!settings.apiKey.trim()) {
     return { pulls: 0, errors: 0, available: false };
   }
-  await ensureHostPermission(settings.baseUrl);
+  // Alarm / SW wake has no user gesture — never call permissions.request here.
+  await ensureHostPermission(settings.baseUrl, { requestIfMissing: false });
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
   const { items, available } = await client.listFanficWatches({ pendingPull: true });
   if (!available || !items.length) {

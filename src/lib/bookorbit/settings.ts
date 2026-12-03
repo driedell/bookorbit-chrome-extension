@@ -80,11 +80,28 @@ export async function saveSettings(partial: Partial<ExtensionSettings>): Promise
   return next;
 }
 
-/** Ensure the extension can call the configured BookOrbit origin. */
-export async function ensureHostPermission(baseUrl: string): Promise<void> {
+/** True when optional host access for this BookOrbit origin is already granted. */
+export async function hasHostPermission(baseUrl: string): Promise<boolean> {
+  const origin = `${new URL(normalizeBaseUrl(baseUrl)).origin}/*`;
+  return chrome.permissions.contains({ origins: [origin] });
+}
+
+/**
+ * Ensure the extension can call the configured BookOrbit origin.
+ * Background alarms must use `requestIfMissing: false` (no user gesture).
+ */
+export async function ensureHostPermission(
+  baseUrl: string,
+  opts?: { requestIfMissing?: boolean },
+): Promise<void> {
   const origin = `${new URL(normalizeBaseUrl(baseUrl)).origin}/*`;
   const have = await chrome.permissions.contains({ origins: [origin] });
   if (have) return;
+  if (opts?.requestIfMissing === false) {
+    throw new Error(
+      `Host permission not granted for ${origin}. Open Options, set Base URL, and click Test connection.`,
+    );
+  }
   const granted = await chrome.permissions.request({ origins: [origin] });
   if (!granted) {
     throw new Error(`Host permission denied for ${origin}. Grant access when prompted.`);

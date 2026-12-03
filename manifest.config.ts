@@ -5,7 +5,7 @@ export default defineManifest({
   name: "Send to BookOrbit",
   description:
     "Send AO3, FanFiction.net, and Wattpad works to your BookOrbit library as EPUB.",
-  version: "0.3.19",
+  version: "0.3.20",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -39,7 +39,15 @@ export default defineManifest({
   ],
   optional_host_permissions: ["http://*/*", "https://*/*"],
   externally_connectable: {
-    matches: ["http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+    // Live BookOrbit + local test UI (3002) / API (3001) / default (3000).
+    matches: [
+      "http://localhost:3000/*",
+      "http://127.0.0.1:3000/*",
+      "http://localhost:3001/*",
+      "http://127.0.0.1:3001/*",
+      "http://localhost:3002/*",
+      "http://127.0.0.1:3002/*",
+    ],
   },
   content_scripts: [
     {

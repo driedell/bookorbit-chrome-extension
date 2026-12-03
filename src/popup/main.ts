@@ -393,6 +393,9 @@ async function init() {
       void handleSendClick();
     });
 
+    // Contract: drain pending pulls on popup open (fire-and-forget; SW also polls every 1m).
+    void chrome.runtime.sendMessage({ type: "FANFIC_DRAIN_PENDING_PULLS" }).catch(() => undefined);
+
     const tab = await getActiveTab();
     const detected = detectWorkPage(tab.url);
     if (!detected) {

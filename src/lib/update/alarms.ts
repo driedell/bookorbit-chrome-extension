@@ -1,5 +1,10 @@
 import { loadSettings, type ExtensionSettings } from "../bookorbit/settings";
-import { FANFIC_POLL_ALARM, type PollInterval } from "./types";
+import {
+  FANFIC_PENDING_PULL_ALARM,
+  FANFIC_POLL_ALARM,
+  PENDING_PULL_PERIOD_MINUTES,
+  type PollInterval,
+} from "./types";
 
 export function pollPeriodMinutes(interval: PollInterval): number {
   return interval === "weekly" ? 60 * 24 * 7 : 60 * 24;
@@ -17,4 +22,26 @@ export async function syncFanficPollAlarm(
     delayInMinutes: 1,
   });
   return { pollInterval, periodInMinutes };
+}
+
+/**
+ * Keep a 1-minute pending-pull drain alarm registered.
+ * Light polls stay Daily/Weekly; Pull queue must not wait on that cadence.
+ */
+export async function syncPendingPullAlarm(): Promise<{ periodInMinutes: number }> {
+  const periodInMinutes = PENDING_PULL_PERIOD_MINUTES;
+  await chrome.alarms.clear(FANFIC_PENDING_PULL_ALARM);
+  await chrome.alarms.create(FANFIC_PENDING_PULL_ALARM, {
+    periodInMinutes,
+    delayInMinutes: periodInMinutes,
+  });
+  return { periodInMinutes };
+}
+
+/** Register both light-poll and pending-pull alarms. */
+export async function syncAllFanficAlarms(
+  settings?: Pick<ExtensionSettings, "pollInterval">,
+): Promise<void> {
+  await syncFanficPollAlarm(settings);
+  await syncPendingPullAlarm();
 }

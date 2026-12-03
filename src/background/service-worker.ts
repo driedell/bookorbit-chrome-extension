@@ -1,8 +1,9 @@
 import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
-import { syncFanficPollAlarm } from "../lib/update/alarms";
+import { syncAllFanficAlarms } from "../lib/update/alarms";
 import { getPollStatus, runLightPoll } from "../lib/update/poll";
 import { drainPendingPulls, pullFanficUpdate } from "../lib/update/pull";
 import {
+  FANFIC_PENDING_PULL_ALARM,
   FANFIC_POLL_ALARM,
   type FanficRuntimeMessage,
   type PollInterval,
@@ -10,12 +11,16 @@ import {
 
 const EXTENSION_VERSION = chrome.runtime.getManifest().version;
 
-async function runScheduledWork(): Promise<void> {
+async function runLightPollAndDrain(): Promise<void> {
   try {
     await runLightPoll();
   } catch (err) {
     console.warn("[Send to BookOrbit] light poll failed", err);
   }
+  await runPendingPullDrain();
+}
+
+async function runPendingPullDrain(): Promise<void> {
   try {
     await drainPendingPulls();
   } catch (err) {
@@ -25,21 +30,27 @@ async function runScheduledWork(): Promise<void> {
 
 chrome.runtime.onInstalled.addListener(() => {
   console.info("[Send to BookOrbit] installed", EXTENSION_VERSION);
-  void syncFanficPollAlarm().catch((err) =>
+  void syncAllFanficAlarms().catch((err) =>
     console.warn("[Send to BookOrbit] alarm setup failed", err),
   );
+  void runPendingPullDrain();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void syncFanficPollAlarm().catch((err) =>
+  void syncAllFanficAlarms().catch((err) =>
     console.warn("[Send to BookOrbit] alarm setup failed", err),
   );
-  void runScheduledWork();
+  void runPendingPullDrain();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== FANFIC_POLL_ALARM) return;
-  void runScheduledWork();
+  if (alarm.name === FANFIC_PENDING_PULL_ALARM) {
+    void runPendingPullDrain();
+    return;
+  }
+  if (alarm.name === FANFIC_POLL_ALARM) {
+    void runLightPollAndDrain();
+  }
 });
 
 function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
@@ -48,6 +59,7 @@ function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
   return (
     t === "FANFIC_PING" ||
     t === "FANFIC_CHECK_NOW" ||
+    t === "FANFIC_DRAIN_PENDING_PULLS" ||
     t === "FANFIC_PULL_UPDATE" ||
     t === "FANFIC_GET_POLL_STATUS" ||
     t === "FANFIC_SET_POLL_INTERVAL"
@@ -68,8 +80,17 @@ async function handleFanficMessage(
     case "FANFIC_SET_POLL_INTERVAL": {
       const pollInterval = (message.pollInterval === "weekly" ? "weekly" : "daily") as PollInterval;
       await saveSettings({ pollInterval });
-      await syncFanficPollAlarm({ pollInterval });
+      await syncAllFanficAlarms({ pollInterval });
       return { ok: true, pollInterval };
+    }
+    case "FANFIC_DRAIN_PENDING_PULLS": {
+      const pulls = await drainPendingPulls();
+      return {
+        ok: true,
+        pulls: pulls.pulls,
+        errors: pulls.errors,
+        available: pulls.available,
+      };
     }
     case "FANFIC_CHECK_NOW": {
       const light = await runLightPoll(
@@ -153,5 +174,8 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
   return true;
 });
 
-// Ensure alarm exists when SW wakes.
-void syncFanficPollAlarm().catch(() => undefined);
+// Ensure alarms exist when SW wakes; kick a pending-pull drain so Pull is not stuck
+// waiting for the Daily/Weekly light-poll cadence.
+void syncAllFanficAlarms()
+  .then(() => runPendingPullDrain())
+  .catch(() => undefined);

@@ -51,7 +51,8 @@ export async function runLightPoll(opts?: {
   }
 
   await setPollStatus({ running: true, lastError: undefined });
-  await ensureHostPermission(settings.baseUrl);
+  // Alarm path has no user gesture — require Options "Test connection" first.
+  await ensureHostPermission(settings.baseUrl, { requestIfMissing: false });
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
 
   const { items, available } = await client.listFanficWatches({ enabled: true });
