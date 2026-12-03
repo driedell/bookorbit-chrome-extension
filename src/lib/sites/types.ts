@@ -39,9 +39,27 @@ export interface WorkSnapshot {
   scrapeWarnings?: string[];
 }
 
+/** Lightweight AO3 series listing (metadata preview / send orchestration). */
+export interface SeriesSnapshot {
+  source: "ao3";
+  seriesId: string;
+  seriesName: string;
+  seriesUrl: string;
+  summary: string;
+  works: Array<{
+    workId: string;
+    title: string;
+    authors: string[];
+    url: string;
+    seriesIndex: string;
+  }>;
+  scrapeWarnings?: string[];
+}
+
 export type ExtensionMessage =
   | { type: "PING" }
   | { type: "GET_WORK_SNAPSHOT"; includeChapterHtml?: boolean }
+  | { type: "GET_SERIES_SNAPSHOT"; includeChapterHtml?: boolean }
   | {
       type: "FETCH_CHAPTERS";
       chapters: Array<{ index: number; title: string; url: string }>;
@@ -59,6 +77,7 @@ export type ExtensionMessage =
 
 export type ContentResponse =
   | { ok: true; snapshot: WorkSnapshot }
+  | { ok: true; series: SeriesSnapshot; works?: WorkSnapshot[] }
   | { ok: true; chapters: WorkChapter[] }
   | { ok: true; pong: true }
   | { ok: false; error: string };

@@ -1,9 +1,18 @@
 import { emitScrapeProgress, type ScrapeProgressFn } from "./scrape-progress";
-import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "./types";
+import type {
+  ContentResponse,
+  ExtensionMessage,
+  SeriesSnapshot,
+  WorkSnapshot,
+} from "./types";
 
 export interface SiteScraperHandlers {
   scrapeMetadata: () => WorkSnapshot | Promise<WorkSnapshot>;
   scrapeWithChapters: (onProgress?: ScrapeProgressFn) => Promise<WorkSnapshot>;
+  scrapeSeriesMetadata?: () => SeriesSnapshot | Promise<SeriesSnapshot>;
+  scrapeSeriesWithWorks?: (
+    onProgress?: ScrapeProgressFn,
+  ) => Promise<{ series: SeriesSnapshot; works: WorkSnapshot[] }>;
 }
 
 /** Shared MV3 content-script message bridge for all site adapters. */
@@ -27,6 +36,27 @@ export function installContentListener(handlers: SiteScraperHandlers): void {
           }
           const snapshot = await handlers.scrapeMetadata();
           sendResponse({ ok: true, snapshot } satisfies ContentResponse);
+          return;
+        }
+        if (message.type === "GET_SERIES_SNAPSHOT") {
+          if (!handlers.scrapeSeriesMetadata || !handlers.scrapeSeriesWithWorks) {
+            sendResponse({
+              ok: false,
+              error: "Series send is not supported on this page.",
+            } satisfies ContentResponse);
+            return;
+          }
+          if (message.includeChapterHtml) {
+            emitScrapeProgress("Fetching series works…", { percent: 0 });
+            const { series, works } = await handlers.scrapeSeriesWithWorks((detail, percent) => {
+              emitScrapeProgress(detail, { percent });
+            });
+            emitScrapeProgress("Series works ready", { percent: 100 });
+            sendResponse({ ok: true, series, works } satisfies ContentResponse);
+            return;
+          }
+          const series = await handlers.scrapeSeriesMetadata();
+          sendResponse({ ok: true, series } satisfies ContentResponse);
           return;
         }
         if (message.type === "FETCH_CHAPTERS") {

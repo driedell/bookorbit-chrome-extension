@@ -28,7 +28,10 @@ export default defineManifest({
   optional_host_permissions: ["http://*/*", "https://*/*"],
   content_scripts: [
     {
-      matches: ["https://archiveofourown.org/works/*"],
+      matches: [
+        "https://archiveofourown.org/works/*",
+        "https://archiveofourown.org/series/*",
+      ],
       js: ["src/content/ao3/index.ts"],
       run_at: "document_idle",
     },

@@ -3,7 +3,12 @@ import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
-import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "../lib/sites/types";
+import type {
+  ContentResponse,
+  ExtensionMessage,
+  SeriesSnapshot,
+  WorkSnapshot,
+} from "../lib/sites/types";
 
 const statusEl = document.getElementById("status")!;
 const previewEl = document.getElementById("preview")!;
@@ -28,6 +33,8 @@ const errorText = document.getElementById("error-text")!;
 const openOptions = document.getElementById("open-options")!;
 
 let snapshot: WorkSnapshot | null = null;
+let seriesSnapshot: SeriesSnapshot | null = null;
+let pageKind: "work" | "series" = "work";
 let libraries: UploadCapabilitiesLibrary[] = [];
 let siteLabel = "supported site";
 
@@ -122,6 +129,32 @@ function renderPreview(work: WorkSnapshot) {
   show(previewEl);
 }
 
+function renderSeriesPreview(series: SeriesSnapshot) {
+  sourceEl.textContent = siteLabel;
+  titleEl.textContent = series.seriesName;
+  const authorSet = new Set<string>();
+  for (const w of series.works) for (const a of w.authors) authorSet.add(a);
+  authorsEl.textContent = [...authorSet].join(", ") || "Various";
+  metaEl.textContent = `${series.works.length} work${series.works.length === 1 ? "" : "s"} in series`;
+  const workLines = series.works
+    .map((w) => `${w.seriesIndex}. ${w.title}`)
+    .slice(0, 8)
+    .join(" · ");
+  const more =
+    series.works.length > 8 ? ` · +${series.works.length - 8} more` : "";
+  summaryEl.textContent =
+    (series.summary ? series.summary + "\n\n" : "") + workLines + more || "No summary.";
+  if (series.scrapeWarnings?.length) {
+    scrapeWarningsEl.textContent = series.scrapeWarnings.join(" ");
+    show(scrapeWarningsEl);
+  } else {
+    scrapeWarningsEl.textContent = "";
+    hide(scrapeWarningsEl);
+  }
+  show(previewEl);
+  sendBtn.textContent = `Send ${series.works.length} works to BookOrbit`;
+}
+
 async function loadCapabilities() {
   const settings = await loadSettings();
   if (!settings.apiKey.trim()) {
@@ -159,27 +192,45 @@ async function init() {
     const detected = detectWorkPage(tab.url);
     if (!detected) {
       statusEl.textContent =
-        "Open an AO3, FanFiction.net, or Wattpad work/story page to send.";
+        "Open an AO3 work/series, FanFiction.net, or Wattpad story page to send.";
       return;
     }
     siteLabel = detected.label;
+    pageKind = detected.kind;
 
-    statusEl.textContent = `Reading ${siteLabel} metadata…`;
-    const metaRes = await sendToContent<ContentResponse>(tab.id!, {
-      type: "GET_WORK_SNAPSHOT",
-      includeChapterHtml: false,
-    });
-    if (!metaRes.ok || !("snapshot" in metaRes)) {
-      throw new Error(!metaRes.ok ? metaRes.error : "Failed to read work");
+    if (pageKind === "series") {
+      statusEl.textContent = `Reading ${siteLabel}…`;
+      const metaRes = await sendToContent<ContentResponse>(tab.id!, {
+        type: "GET_SERIES_SNAPSHOT",
+        includeChapterHtml: false,
+      });
+      if (!metaRes.ok || !("series" in metaRes) || !metaRes.series) {
+        throw new Error(!metaRes.ok ? metaRes.error : "Failed to read series");
+      }
+      seriesSnapshot = metaRes.series;
+      renderSeriesPreview(seriesSnapshot);
+    } else {
+      statusEl.textContent = `Reading ${siteLabel} metadata…`;
+      const metaRes = await sendToContent<ContentResponse>(tab.id!, {
+        type: "GET_WORK_SNAPSHOT",
+        includeChapterHtml: false,
+      });
+      if (!metaRes.ok || !("snapshot" in metaRes) || !metaRes.snapshot) {
+        throw new Error(!metaRes.ok ? metaRes.error : "Failed to read work");
+      }
+      snapshot = metaRes.snapshot;
+      renderPreview(snapshot);
     }
-    snapshot = metaRes.snapshot;
-    renderPreview(snapshot);
 
     statusEl.textContent = "Loading BookOrbit libraries…";
     await loadCapabilities();
-    statusEl.textContent = snapshot.scrapeWarnings?.length
+    const warnings =
+      pageKind === "series" ? seriesSnapshot?.scrapeWarnings : snapshot?.scrapeWarnings;
+    statusEl.textContent = warnings?.length
       ? "Ready — review scrape warnings before sending."
-      : "Ready to send.";
+      : pageKind === "series"
+        ? `Ready to send ${seriesSnapshot?.works.length ?? 0} series works.`
+        : "Ready to send.";
     sendBtn.disabled = false;
   } catch (err) {
     statusEl.textContent = "Setup needed.";
@@ -191,18 +242,19 @@ sendBtn.addEventListener("click", () => {
   void (async () => {
     clearError();
     hide(successEl);
-    if (!snapshot) return;
+    if (pageKind === "series" ? !seriesSnapshot : !snapshot) return;
 
     sendBtn.disabled = true;
     show(progressEl);
     barFill.style.width = "0%";
-    progressText.textContent = "Fetching chapters…";
+    progressText.textContent =
+      pageKind === "series" ? "Fetching series works…" : "Fetching chapters…";
 
     const onScrapeProgress = (message: ExtensionMessage) => {
       if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
-      progressText.textContent = message.detail || "Fetching chapters…";
+      progressText.textContent = message.detail || "Fetching…";
       if (typeof message.percent === "number") {
-        // Chapter scrape occupies the first half of the bar; upload/metadata the rest.
+        // Scrape occupies first half of the bar.
         barFill.style.width = `${Math.round(Math.min(100, Math.max(0, message.percent)) * 0.5)}%`;
       }
     };
@@ -210,50 +262,112 @@ sendBtn.addEventListener("click", () => {
 
     try {
       const tab = await getActiveTab();
-      const fullRes = await sendToContent<ContentResponse>(tab.id!, {
-        type: "GET_WORK_SNAPSHOT",
-        includeChapterHtml: true,
-      });
-      if (!fullRes.ok || !("snapshot" in fullRes)) {
-        throw new Error(!fullRes.ok ? fullRes.error : "Failed to fetch chapters");
-      }
-      snapshot = fullRes.snapshot;
-      renderPreview(snapshot);
-      progressText.textContent = "Preparing upload…";
-      barFill.style.width = "50%";
-
       const libraryId = Number(libraryEl.value);
       const folderRaw = folderEl.value;
       const folderId = folderRaw ? Number(folderRaw) : null;
 
-      const result = await sendWorkToBookOrbit({
-        libraryId,
-        folderId,
-        work: snapshot,
-        onProgress: (stage, detail, percent) => {
-          progressText.textContent = detail || stage;
-          if (typeof percent === "number") {
-            barFill.style.width = `${Math.round(50 + Math.min(100, Math.max(0, percent)) * 0.5)}%`;
-          }
-        },
-      });
+      if (pageKind === "series") {
+        const fullRes = await sendToContent<ContentResponse>(tab.id!, {
+          type: "GET_SERIES_SNAPSHOT",
+          includeChapterHtml: true,
+        });
+        if (!fullRes.ok || !("series" in fullRes) || !fullRes.works?.length) {
+          throw new Error(!fullRes.ok ? fullRes.error : "Failed to fetch series works");
+        }
+        seriesSnapshot = fullRes.series;
+        const works = fullRes.works;
+        renderSeriesPreview(seriesSnapshot);
 
-      barFill.style.width = "100%";
-      hide(progressEl);
-      bookIdEl.textContent = String(result.bookId);
-      const notes = [
-        result.overwritten ? "Updated existing book (matched Link URL)." : "",
-        result.metadataFailed ? "EPUB uploaded, but metadata update failed — see details below." : "",
-        ...(snapshot.scrapeWarnings || []),
-        ...result.metadataWarnings,
-      ].filter(Boolean);
-      metaWarningsEl.textContent = notes.join(" ") || "";
-      show(successEl);
-      statusEl.textContent = result.metadataFailed
-        ? "Uploaded; metadata incomplete."
-        : result.overwritten
-          ? "Updated existing book."
-          : "Done.";
+        const bookIds: number[] = [];
+        const notes: string[] = [...(seriesSnapshot.scrapeWarnings || [])];
+        let anyMetaFail = false;
+        let anyOverwrite = false;
+
+        for (let i = 0; i < works.length; i++) {
+          const work = works[i];
+          const workBase = 50 + Math.round((i / works.length) * 50);
+          progressText.textContent = `Uploading work ${i + 1}/${works.length}: ${work.title}`;
+          barFill.style.width = `${workBase}%`;
+
+          const result = await sendWorkToBookOrbit({
+            libraryId,
+            folderId,
+            work,
+            onProgress: (stage, detail, percent) => {
+              const label = detail || stage;
+              progressText.textContent = `Work ${i + 1}/${works.length}: ${label}`;
+              if (typeof percent === "number") {
+                const slice = 50 / works.length;
+                barFill.style.width = `${Math.round(
+                  50 + (i / works.length) * 50 + (Math.min(100, Math.max(0, percent)) / 100) * slice,
+                )}%`;
+              }
+            },
+          });
+          bookIds.push(result.bookId);
+          if (result.overwritten) anyOverwrite = true;
+          if (result.metadataFailed) anyMetaFail = true;
+          notes.push(...result.metadataWarnings.map((w) => `${work.title}: ${w}`));
+          if (result.metadataFailed) {
+            notes.push(`${work.title}: EPUB uploaded but metadata update failed.`);
+          }
+          if (result.overwritten) {
+            notes.push(`${work.title}: updated existing book (Link match).`);
+          }
+        }
+
+        barFill.style.width = "100%";
+        hide(progressEl);
+        bookIdEl.textContent = bookIds.join(", ");
+        metaWarningsEl.textContent = notes.filter(Boolean).join(" ") || "";
+        show(successEl);
+        statusEl.textContent = anyMetaFail
+          ? `Sent ${bookIds.length} works; some metadata incomplete.`
+          : anyOverwrite
+            ? `Sent ${bookIds.length} series works (some updated).`
+            : `Sent ${bookIds.length} series works.`;
+      } else {
+        const fullRes = await sendToContent<ContentResponse>(tab.id!, {
+          type: "GET_WORK_SNAPSHOT",
+          includeChapterHtml: true,
+        });
+        if (!fullRes.ok || !("snapshot" in fullRes) || !fullRes.snapshot) {
+          throw new Error(!fullRes.ok ? fullRes.error : "Failed to fetch chapters");
+        }
+        snapshot = fullRes.snapshot;
+        renderPreview(snapshot);
+        progressText.textContent = "Preparing upload…";
+        barFill.style.width = "50%";
+
+        const result = await sendWorkToBookOrbit({
+          libraryId,
+          folderId,
+          work: snapshot,
+          onProgress: (stage, detail, percent) => {
+            progressText.textContent = detail || stage;
+            if (typeof percent === "number") {
+              barFill.style.width = `${Math.round(50 + Math.min(100, Math.max(0, percent)) * 0.5)}%`;
+            }
+          },
+        });
+
+        barFill.style.width = "100%";
+        hide(progressEl);
+        bookIdEl.textContent = String(result.bookId);
+        const notes = [
+          result.overwritten ? "Updated existing book (matched Link URL)." : "",
+          result.metadataFailed ? "EPUB uploaded, but metadata update failed — see details below." : "",
+          ...(snapshot.scrapeWarnings || []),
+          ...result.metadataWarnings,
+        ].filter(Boolean);
+        metaWarningsEl.textContent = notes.join(" ") || "";
+        show(successEl);
+        statusEl.textContent = result.metadataFailed
+          ? "Uploaded; metadata incomplete."
+          : result.overwritten
+            ? "Updated existing book."
+            : "Done.";
+      }
     } catch (err) {
       hide(progressEl);
       setError(err instanceof Error ? err.message : String(err));
