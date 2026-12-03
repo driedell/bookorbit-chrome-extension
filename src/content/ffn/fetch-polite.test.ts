@@ -3,42 +3,34 @@ import {
   ffnIncompleteExportMessage,
   ffnRetryBackoffMs,
   ffnRetryLimit,
+  ffnRetryWaitMessage,
   isFfnRateLimited,
   parseRetryAfterMs,
   FfnFetchError,
-  FFN_CHAPTER_429_RETRIES,
+  FFN_CHAPTER_ATTEMPTS,
   FFN_CHAPTER_GAP_MS,
-  FFN_CHAPTER_RETRIES,
-  FFN_RETRY_BACKOFF_MAX_MS,
-  FFN_RETRY_BACKOFF_MIN_MS,
+  FFN_RETRY_WAIT_MS,
 } from "./fetch-polite";
 
-describe("FFN pacing constants", () => {
-  it("uses 250ms inter-chapter gap and 1–5s retry window", () => {
+describe("FFN pacing schedule", () => {
+  it("uses 250ms gap and 1s→5s→10s×5 retry waits", () => {
     expect(FFN_CHAPTER_GAP_MS).toBe(250);
-    expect(FFN_RETRY_BACKOFF_MIN_MS).toBe(1_000);
-    expect(FFN_RETRY_BACKOFF_MAX_MS).toBe(5_000);
+    expect([...FFN_RETRY_WAIT_MS]).toEqual([1000, 5000, 10000, 10000, 10000, 10000, 10000]);
+    expect(FFN_CHAPTER_ATTEMPTS).toBe(8);
+    expect(ffnRetryLimit()).toBe(8);
   });
 });
 
 describe("parseRetryAfterMs", () => {
-  it("parses delta-seconds within retry window", () => {
-    expect(parseRetryAfterMs("2")).toBe(2000);
-    expect(parseRetryAfterMs("1")).toBe(1000);
+  it("parses delta-seconds", () => {
+    expect(parseRetryAfterMs("5")).toBe(5000);
+    expect(parseRetryAfterMs("0")).toBe(0);
   });
 
-  it("clamps large delta-seconds to 5s max", () => {
-    expect(parseRetryAfterMs("120")).toBe(5_000);
-  });
-
-  it("clamps sub-second Retry-After up to 1s min", () => {
-    expect(parseRetryAfterMs("0")).toBe(1_000);
-  });
-
-  it("parses HTTP-date relative to now (clamped)", () => {
+  it("parses HTTP-date relative to now", () => {
     const now = Date.parse("Wed, 21 Oct 2015 07:28:00 GMT");
     const header = "Wed, 21 Oct 2015 07:28:10 GMT";
-    expect(parseRetryAfterMs(header, now)).toBe(5_000); // 10s → capped
+    expect(parseRetryAfterMs(header, now)).toBe(10_000);
   });
 
   it("returns undefined for missing/invalid", () => {
@@ -49,32 +41,34 @@ describe("parseRetryAfterMs", () => {
 });
 
 describe("ffnRetryBackoffMs", () => {
-  it("stays in 1000–5000ms for 429 exponential growth", () => {
-    expect(ffnRetryBackoffMs(1, { status: 429 })).toBe(1000);
-    expect(ffnRetryBackoffMs(2, { status: 429 })).toBe(2000);
-    expect(ffnRetryBackoffMs(3, { status: 429 })).toBe(4000);
-    expect(ffnRetryBackoffMs(4, { status: 429 })).toBe(5000);
-    expect(ffnRetryBackoffMs(8, { status: 429 })).toBe(5000);
-  });
-
-  it("honors Retry-After within the 1–5s window", () => {
-    expect(ffnRetryBackoffMs(1, { status: 429, retryAfterMs: 3_500 })).toBe(3_500);
-    expect(ffnRetryBackoffMs(1, { status: 429, retryAfterMs: 12_000 })).toBe(5_000);
-    expect(ffnRetryBackoffMs(3, { status: 429, retryAfterMs: 2_000 })).toBe(4_000);
-  });
-
-  it("uses the same 1–5s window for non-429 retries", () => {
+  it("follows 1s, 5s, then 10s×5", () => {
     expect(ffnRetryBackoffMs(1)).toBe(1000);
-    expect(ffnRetryBackoffMs(2, { status: 503 })).toBe(2000);
-    expect(ffnRetryBackoffMs(5)).toBe(5000);
+    expect(ffnRetryBackoffMs(2)).toBe(5000);
+    expect(ffnRetryBackoffMs(3)).toBe(10000);
+    expect(ffnRetryBackoffMs(4)).toBe(10000);
+    expect(ffnRetryBackoffMs(5)).toBe(10000);
+    expect(ffnRetryBackoffMs(6)).toBe(10000);
+    expect(ffnRetryBackoffMs(7)).toBe(10000);
+  });
+
+  it("uses Retry-After when larger than the scheduled step", () => {
+    expect(ffnRetryBackoffMs(1, { retryAfterMs: 3_000 })).toBe(3_000);
+    expect(ffnRetryBackoffMs(1, { retryAfterMs: 500 })).toBe(1000);
+    expect(ffnRetryBackoffMs(3, { retryAfterMs: 15_000 })).toBe(15_000);
   });
 });
 
-describe("ffnRetryLimit", () => {
-  it("gives more attempts on 429", () => {
-    expect(ffnRetryLimit(429)).toBe(FFN_CHAPTER_429_RETRIES);
-    expect(ffnRetryLimit(500)).toBe(FFN_CHAPTER_RETRIES);
-    expect(ffnRetryLimit(undefined)).toBe(FFN_CHAPTER_RETRIES);
+describe("ffnRetryWaitMessage", () => {
+  it("names the chapter and wait during 429 cooldown", () => {
+    expect(ffnRetryWaitMessage(5000, 23, true)).toBe(
+      "Rate-limited by FanFiction.net — waiting 5s before retrying Chapter 23...",
+    );
+  });
+
+  it("names the chapter on non-429 retry cooldown", () => {
+    expect(ffnRetryWaitMessage(1000, 7, false)).toBe(
+      "Chapter 7 fetch failed — waiting 1s before retry...",
+    );
   });
 });
 

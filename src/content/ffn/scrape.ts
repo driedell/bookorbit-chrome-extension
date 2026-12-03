@@ -13,12 +13,12 @@ import {
   parseFfnSelectOptions,
 } from "./chapters";
 import {
+  FFN_CHAPTER_ATTEMPTS,
   FFN_CHAPTER_GAP_MS,
-  FFN_CHAPTER_RETRIES,
   FfnFetchError,
   ffnIncompleteExportMessage,
   ffnRetryBackoffMs,
-  ffnRetryLimit,
+  ffnRetryWaitMessage,
   isFfnRateLimited,
   parseRetryAfterMs,
 } from "./fetch-polite";
@@ -178,17 +178,17 @@ async function fetchChapterDocument(url: string): Promise<Document> {
 type ChapterFetchResult = { doc: Document; html: string };
 
 /**
- * Serialized chapter fetch with polite retries.
- * Empty storytext counts as failure. 429 uses longer backoff + Retry-After.
+ * Serialized chapter fetch with fixed retry schedule (see FFN_RETRY_WAIT_MS):
+ * after failures wait 1s, 5s, then 10s × 5 — 8 attempts total — then throw.
  */
 async function fetchChapterWithRetry(
   url: string,
+  chapterNum: number,
   onWait?: (detail: string) => void,
 ): Promise<ChapterFetchResult> {
   let lastError: Error | undefined;
-  let attempts = FFN_CHAPTER_RETRIES;
 
-  for (let attempt = 1; attempt <= attempts; attempt++) {
+  for (let attempt = 1; attempt <= FFN_CHAPTER_ATTEMPTS; attempt++) {
     try {
       const doc = await fetchChapterDocument(url);
       const html = storyBodyHtml(doc);
@@ -200,15 +200,9 @@ async function fetchChapterWithRetry(
       lastError = err instanceof Error ? err : new Error(String(err));
       const status = err instanceof FfnFetchError ? err.status : undefined;
       const retryAfterMs = err instanceof FfnFetchError ? err.retryAfterMs : undefined;
-      // Expand budget once we see a 429 so mid-list rate limits can recover.
-      attempts = Math.max(attempts, ffnRetryLimit(status));
-      if (attempt < attempts) {
-        const waitMs = ffnRetryBackoffMs(attempt, { status, retryAfterMs });
-        if (status === 429) {
-          onWait?.(
-            `Rate-limited by FanFiction.net — waiting ${Math.ceil(waitMs / 1000)}s before retry…`,
-          );
-        }
+      if (attempt < FFN_CHAPTER_ATTEMPTS) {
+        const waitMs = ffnRetryBackoffMs(attempt, { retryAfterMs });
+        onWait?.(ffnRetryWaitMessage(waitMs, chapterNum, status === 429));
         await sleep(waitMs);
       }
     }
@@ -235,7 +229,7 @@ async function refreshChapterListFromLaterPages(
     try {
       await sleep(FFN_CHAPTER_GAP_MS);
       const last = list[list.length - 1];
-      const { doc, html } = await fetchChapterWithRetry(last.url, (detail) =>
+      const { doc, html } = await fetchChapterWithRetry(last.url, last.index, (detail) =>
         onProgress?.(detail, 2),
       );
       bodyCache.set(last.index, html);
@@ -253,7 +247,7 @@ async function refreshChapterListFromLaterPages(
       const nextNum = Math.max(0, ...list.map((c) => c.index)) + 1;
       try {
         await sleep(FFN_CHAPTER_GAP_MS);
-        const { doc, html } = await fetchChapterWithRetry(makeUrl(nextNum), (detail) =>
+        const { doc, html } = await fetchChapterWithRetry(makeUrl(nextNum), nextNum, (detail) =>
           onProgress?.(detail, 2),
         );
         bodyCache.set(nextNum, html);
@@ -329,6 +323,7 @@ export async function scrapeWorkWithChapters(
         // Prefer bare /s/id/n/ URLs (more reliable than titled slugs on FFN)
         const { doc, html: fetched } = await fetchChapterWithRetry(
           canonicalStoryUrl(storyId, ch.index),
+          ch.index,
           (detail) => onProgress?.(detail, percent),
         );
         html = fetched;
@@ -394,6 +389,7 @@ export async function scrapeWorkWithChapters(
       await sleep(sawRateLimit ? FFN_CHAPTER_GAP_MS * 3 : FFN_CHAPTER_GAP_MS * 2);
       const { doc, html } = await fetchChapterWithRetry(
         canonicalStoryUrl(storyId, num),
+        num,
         (detail) => onProgress?.(detail, Math.round(((filled.length + 1) / finalExpected) * 100)),
       );
       const title = optionMapFromDoc(doc).get(num) || ch.title;
