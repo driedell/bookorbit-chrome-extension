@@ -1,5 +1,5 @@
 import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
-import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
+import { sleep, textContent } from "../../lib/sites/dom";
 import {
   chapterProgressDetail,
   type ScrapeProgressFn,
@@ -7,11 +7,15 @@ import {
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   buildFfnChapterList,
+  ffnChapterCoverageComplete,
   isFfnMissingChapterPage,
   mergeFfnChapterOptions,
   parseFfnSelectOptions,
 } from "./chapters";
 import { parseFfnMetaLine } from "./meta";
+
+const CHAPTER_FETCH_RETRIES = 3;
+const CHAPTER_FETCH_GAP_MS = 400;
 
 function storyIdFromLocation(): string {
   const m = location.pathname.match(/\/s\/(\d+)/);
@@ -161,13 +165,44 @@ async function fetchChapterDocument(url: string): Promise<Document> {
   return new DOMParser().parseFromString(html, "text/html");
 }
 
+type ChapterFetchResult = { doc: Document; html: string };
+
+/** Fetch a chapter with retries; empty storytext counts as failure and is retried. */
+async function fetchChapterWithRetry(
+  url: string,
+  retries = CHAPTER_FETCH_RETRIES,
+): Promise<ChapterFetchResult> {
+  let lastError: Error | undefined;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const doc = await fetchChapterDocument(url);
+      const html = storyBodyHtml(doc);
+      if (!html.trim()) {
+        throw new Error("empty chapter HTML");
+      }
+      return { doc, html };
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      // Retry including "chapter not found" — FFN under load sometimes serves that
+      // for valid mid-list chapters; true EOF still fails after retries.
+      if (attempt < retries) {
+        await sleep(CHAPTER_FETCH_GAP_MS * attempt);
+      }
+    }
+  }
+  throw lastError || new Error(`Failed to fetch chapter: ${url}`);
+}
+
 /**
  * FFN chapter-1 select is often incomplete. Refresh titles/count from the last
- * listed chapter page (usually has the full dropdown), then probe one past max.
+ * listed chapter page (usually has the full dropdown). Optionally probe past max
+ * only when meta Chapters: N was unavailable.
  */
 async function refreshChapterListFromLaterPages(
   storyId: string,
   chapters: WorkChapter[],
+  metaChapters: number | undefined,
+  bodyCache: Map<number, string>,
 ): Promise<WorkChapter[]> {
   let list = chapters;
   const makeUrl = (n: number) => canonicalStoryUrl(storyId, n);
@@ -175,34 +210,49 @@ async function refreshChapterListFromLaterPages(
   if (list.length > 1) {
     try {
       const last = list[list.length - 1];
-      const doc = await fetchChapterDocument(last.url);
+      const { doc, html } = await fetchChapterWithRetry(last.url);
+      bodyCache.set(last.index, html);
       list = mergeFfnChapterOptions(list, optionMapFromDoc(doc), makeUrl);
     } catch {
-      // keep current list
+      // keep current list — fill loop will retry this chapter
     }
   }
 
-  // Probe beyond listed max while FFN serves a real chapter (cap runaway probes).
-  for (let probe = 0; probe < 5; probe++) {
-    const nextNum = list.length + 1;
-    try {
-      const doc = await fetchChapterDocument(makeUrl(nextNum));
-      const body = storyBodyHtml(doc);
-      if (!body.trim()) break;
-      list = mergeFfnChapterOptions(list, optionMapFromDoc(doc), makeUrl);
-      if (!list.some((c) => c.index === nextNum)) {
-        list = mergeFfnChapterOptions(
-          list,
-          new Map([[nextNum, `${nextNum}. Chapter ${nextNum}`]]),
-          makeUrl,
-        );
+  // Only probe beyond listed max when meta did not already give an authoritative count.
+  // Probing burns requests and can trip FFN soft-blocks before the real fill loop.
+  const shouldProbe = metaChapters == null || metaChapters < 1;
+  if (shouldProbe) {
+    for (let probe = 0; probe < 5; probe++) {
+      const nextNum = Math.max(0, ...list.map((c) => c.index)) + 1;
+      try {
+        const { doc, html } = await fetchChapterWithRetry(makeUrl(nextNum), 2);
+        bodyCache.set(nextNum, html);
+        list = mergeFfnChapterOptions(list, optionMapFromDoc(doc), makeUrl);
+        if (!list.some((c) => c.index === nextNum)) {
+          list = mergeFfnChapterOptions(
+            list,
+            new Map([[nextNum, `${nextNum}. Chapter ${nextNum}`]]),
+            makeUrl,
+          );
+        }
+      } catch {
+        break;
       }
-    } catch {
-      break;
     }
   }
 
   return list;
+}
+
+function metaChaptersFromPage(): number | undefined {
+  const profile = profileRoot();
+  if (!profile) return undefined;
+  const metaEl =
+    profile.querySelector("span.xgray.xcontrast_txt, span.xgray") ||
+    Array.from(profile.querySelectorAll("span.xcontrast_txt")).find((s) =>
+      /Rated:/i.test(textContent(s)),
+    );
+  return parseFfnMetaLine(textContent(metaEl)).chapters;
 }
 
 export async function scrapeWorkWithChapters(
@@ -211,10 +261,18 @@ export async function scrapeWorkWithChapters(
   const snapshot = scrapeWorkMetadata();
   const warnings: string[] = [];
   const storyId = snapshot.externalId;
+  const metaChapters = metaChaptersFromPage();
+  const bodyCache = new Map<number, string>();
 
   onProgress?.("Resolving full chapter list…", 2);
-  snapshot.chapters = await refreshChapterListFromLaterPages(storyId, snapshot.chapters);
+  snapshot.chapters = await refreshChapterListFromLaterPages(
+    storyId,
+    snapshot.chapters,
+    metaChapters,
+    bodyCache,
+  );
 
+  const expected = Math.max(metaChapters || 0, snapshot.chapters.length);
   const filled: WorkChapter[] = [];
   // Mutable working list — may grow if a fetched page reveals more chapters
   let pending = [...snapshot.chapters];
@@ -222,14 +280,14 @@ export async function scrapeWorkWithChapters(
 
   while (i < pending.length) {
     const ch = pending[i];
-    const total = pending.length;
+    const total = Math.max(pending.length, expected);
     const percent = Math.round(((i + 1) / total) * 100);
     onProgress?.(chapterProgressDetail(i + 1, total), percent);
     try {
-      let html = "";
+      let html = bodyCache.get(ch.index) || "";
       const pathMatch = location.pathname.match(/\/s\/\d+\/(\d+)/);
       const currentChapter = pathMatch ? Number(pathMatch[1]) : 1;
-      if (ch.index === currentChapter) {
+      if (!html && ch.index === currentChapter) {
         html = storyBodyHtml(document);
         pending = mergeFfnChapterOptions(pending, optionMapFromDoc(document), (n) =>
           canonicalStoryUrl(storyId, n),
@@ -237,8 +295,10 @@ export async function scrapeWorkWithChapters(
       }
       if (!html) {
         // Prefer bare /s/id/n/ URLs (more reliable than titled slugs on FFN)
-        const doc = await fetchChapterDocument(canonicalStoryUrl(storyId, ch.index));
-        html = storyBodyHtml(doc);
+        const { doc, html: fetched } = await fetchChapterWithRetry(
+          canonicalStoryUrl(storyId, ch.index),
+        );
+        html = fetched;
         pending = mergeFfnChapterOptions(pending, optionMapFromDoc(doc), (n) =>
           canonicalStoryUrl(storyId, n),
         );
@@ -246,24 +306,30 @@ export async function scrapeWorkWithChapters(
         if (refreshed) ch.title = refreshed.title;
       }
       if (!html.trim()) {
-        warnings.push(`Chapter ${ch.index} (“${ch.title}”) returned empty HTML.`);
-        i += 1;
-        continue;
+        throw new Error("empty chapter HTML");
       }
       const latestTitle = pending.find((c) => c.index === ch.index)?.title || ch.title;
       filled.push({ ...ch, title: latestTitle, html });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/chapter not found/i.test(msg)) {
-        warnings.push(`Chapter ${ch.index} not found — stopped expanding list.`);
-        pending = pending.filter((c) => c.index < ch.index);
-        break;
+        // Past the true end (e.g. over-probe). Stop only if we already have a contiguous prefix.
+        if (ch.index > expected || filled.length >= expected) {
+          warnings.push(`Chapter ${ch.index} not found — treating as end of story.`);
+          pending = pending.filter((c) => c.index < ch.index);
+          break;
+        }
+        // Within expected range: FFN sometimes 404s transiently on valid chapters.
+        warnings.push(`Chapter ${ch.index} not found after retries.`);
+      } else {
+        warnings.push(`Chapter ${ch.index} failed: ${msg}`);
       }
-      warnings.push(`Chapter ${ch.index} failed: ${msg}`);
     }
     i += 1;
-    if (i < pending.length) await sleep(300);
+    if (i < pending.length) await sleep(CHAPTER_FETCH_GAP_MS);
   }
+
+  filled.sort((a, b) => a.index - b.index);
 
   if (!filled.length) {
     throw new Error(
@@ -271,12 +337,44 @@ export async function scrapeWorkWithChapters(
     );
   }
 
-  snapshot.chapters = filled;
-  if (filled.length < pending.length) {
-    warnings.push(
-      `Loaded ${filled.length} of ${pending.length} chapters. Incomplete EPUB built from available chapters only.`,
+  const finalExpected = Math.max(expected, pending.length);
+  // Second pass: retry any gaps (common when FFN soft-blocks mid-list after a long fetch).
+  const have = new Set(filled.map((c) => c.index));
+  const missing = pending.map((c) => c.index).filter((n) => n <= finalExpected && !have.has(n));
+  for (let m = 0; m < missing.length; m++) {
+    const num = missing[m];
+    const ch = pending.find((c) => c.index === num) || {
+      index: num,
+      title: `${num}. Chapter ${num}`,
+      url: canonicalStoryUrl(storyId, num),
+    };
+    onProgress?.(
+      chapterProgressDetail(filled.length + 1, finalExpected),
+      Math.round(((filled.length + 1) / finalExpected) * 100),
+    );
+    try {
+      await sleep(CHAPTER_FETCH_GAP_MS * 2);
+      const { doc, html } = await fetchChapterWithRetry(canonicalStoryUrl(storyId, num));
+      const title = optionMapFromDoc(doc).get(num) || ch.title;
+      filled.push({ ...ch, title, html });
+      have.add(num);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      warnings.push(`Chapter ${num} retry failed: ${msg}`);
+    }
+  }
+  filled.sort((a, b) => a.index - b.index);
+
+  if (!ffnChapterCoverageComplete(filled, finalExpected)) {
+    const got = filled.map((c) => c.index).join(", ");
+    throw new Error(
+      `FanFiction.net export incomplete: loaded ${filled.length} of ${finalExpected} chapters` +
+        ` (got indexes ${got}). Wait a moment, refresh the story page, and try Send again.` +
+        (warnings.length ? ` Details: ${warnings.join(" ")}` : ""),
     );
   }
+
+  snapshot.chapters = filled;
   if (warnings.length) snapshot.scrapeWarnings = warnings;
   return snapshot;
 }

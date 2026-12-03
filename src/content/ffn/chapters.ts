@@ -90,3 +90,17 @@ export function isFfnMissingChapterPage(html: string): boolean {
     lower.includes("please check to see you are not using an outdated url")
   );
 }
+
+/** True when filled chapters are exactly 1..expected with no gaps. */
+export function ffnChapterCoverageComplete(
+  filled: Array<{ index: number }>,
+  expected: number,
+): boolean {
+  if (expected < 1) return filled.length > 0;
+  if (filled.length !== expected) return false;
+  const indexes = filled.map((c) => c.index).sort((a, b) => a - b);
+  for (let n = 1; n <= expected; n++) {
+    if (indexes[n - 1] !== n) return false;
+  }
+  return true;
+}

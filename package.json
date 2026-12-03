@@ -1,6 +1,6 @@
 {
   "name": "send-to-bookorbit",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "private": true,
   "description": "Chrome MV3 extension: send AO3 / FFN / Wattpad works to BookOrbit as EPUB",
   "type": "module",
