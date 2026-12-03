@@ -33,10 +33,23 @@ function tagsFromDd(dd: Element | null): string[] {
     .filter(Boolean);
 }
 
-function parseWordCount(doc: Document): number | undefined {
-  const stats = doc.querySelector("dl.stats dd.words, .stats .words");
-  const raw = textContent(stats).replace(/,/g, "");
-  const n = Number(raw);
+/**
+ * AO3 word count from Stats `dd.words`.
+ *
+ * Important: only read `dd.words`. Broad `.words` selectors match `dt.words`
+ * ("Words:") first in document order and yield NaN after parse.
+ */
+export function parseWordCount(doc: Document): number | undefined {
+  const wordsDd =
+    doc.querySelector("dl.stats dd.words") ||
+    doc.querySelector("dd.stats dl.stats dd.words") ||
+    doc.querySelector(".work.meta dd.words") ||
+    doc.querySelector("dd.words");
+  const raw = textContent(wordsDd).replace(/,/g, "").replace(/\s+/g, "");
+  // Digits only — ignore leftover labels if a non-dd node ever slips through.
+  const m = raw.match(/(\d+)/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 

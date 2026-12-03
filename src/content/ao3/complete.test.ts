@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mapWorkToMetadata } from "../../lib/bookorbit/metadata";
 import type { CustomMetadataFieldSummary } from "../../lib/bookorbit/types";
 import type { WorkSnapshot } from "../../lib/sites/types";
-import { parseComplete } from "./scrape";
+import { parseComplete, parseWordCount } from "./scrape";
 
 function docFrom(html: string): Document {
   const win = new Window();
@@ -83,6 +83,28 @@ describe("parseComplete", () => {
   it("returns undefined when no completion signal", () => {
     const doc = docFrom(`<dl class="stats"><dd class="words">100</dd></dl>`);
     expect(parseComplete(doc)).toBeUndefined();
+  });
+});
+
+describe("parseWordCount", () => {
+  it("parses comma thousands separators (AO3 Words: 343,720)", () => {
+    const doc = docFrom(`
+      <dl class="stats">
+        <dt class="words">Words:</dt>
+        <dd class="words">343,720</dd>
+      </dl>
+    `);
+    expect(parseWordCount(doc)).toBe(343720);
+  });
+
+  it("reads dd.words even when dt.words comes first (AO3 finished work stats)", () => {
+    const doc = docFrom(AO3_FINISHED_STATS);
+    expect(parseWordCount(doc)).toBe(12345);
+  });
+
+  it("returns undefined when words row is missing", () => {
+    const doc = docFrom(`<dl class="stats"><dd class="chapters">1/1</dd></dl>`);
+    expect(parseWordCount(doc)).toBeUndefined();
   });
 });
 
