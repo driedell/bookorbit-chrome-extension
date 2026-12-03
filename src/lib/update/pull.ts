@@ -7,8 +7,16 @@ import { withCanonicalSourceUrl } from "../sites/canonical-url";
 import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "../sites/types";
 import { toBookOrbitUpdatedAt } from "./compare";
 import { sourceFromLinkUrl } from "./light-meta";
+import { OffscreenUnsupportedError, offscreenFullScrape } from "./offscreen-client";
 import { gapBeforeNextFetch, sourcePollOrder } from "./politeness";
-import type { FanficSite, FanficWatch } from "./types";
+import {
+  beginPullProgress,
+  clearPullProgress,
+  mapScrapePercent,
+  reportPullProgress,
+  setPullFetchMode,
+} from "./pull-progress";
+import type { FanficSite, PullFetchMode } from "./types";
 
 export type PullProgressFn = (stage: string, detail?: string) => void;
 
@@ -18,6 +26,7 @@ export interface PullResult {
   replacedInPlace: true;
   filename: string;
   resume?: { chapterIndex?: number; percentage?: number };
+  fetchMode: PullFetchMode;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -39,16 +48,36 @@ async function waitForContentScript(tabId: number, attempts = 40): Promise<void>
   throw new Error("Timed out waiting for the site content script. Is the Link URL supported?");
 }
 
-async function scrapeFullWorkFromTab(tabId: number): Promise<WorkSnapshot> {
+async function scrapeFullWorkFromTab(
+  tabId: number,
+  onChapterProgress?: (detail: string, percent?: number, current?: number, total?: number) => void,
+): Promise<WorkSnapshot> {
   await waitForContentScript(tabId);
-  const res = (await chrome.tabs.sendMessage(tabId, {
-    type: "GET_WORK_SNAPSHOT",
-    includeChapterHtml: true,
-  } satisfies ExtensionMessage)) as ContentResponse;
-  if (!res?.ok || !("snapshot" in res) || !res.snapshot) {
-    throw new Error(!res?.ok && "error" in res ? res.error : "Full scrape failed");
+
+  const listener = (message: unknown) => {
+    if (!message || typeof message !== "object") return;
+    const msg = message as Record<string, unknown>;
+    if (msg.type !== "SEND_PROGRESS") return;
+    onChapterProgress?.(
+      typeof msg.detail === "string" ? msg.detail : "Fetching…",
+      typeof msg.percent === "number" ? msg.percent : undefined,
+      typeof msg.current === "number" ? msg.current : undefined,
+      typeof msg.total === "number" ? msg.total : undefined,
+    );
+  };
+  chrome.runtime.onMessage.addListener(listener);
+  try {
+    const res = (await chrome.tabs.sendMessage(tabId, {
+      type: "GET_WORK_SNAPSHOT",
+      includeChapterHtml: true,
+    } satisfies ExtensionMessage)) as ContentResponse;
+    if (!res?.ok || !("snapshot" in res) || !res.snapshot) {
+      throw new Error(!res?.ok && "error" in res ? res.error : "Full scrape failed");
+    }
+    return res.snapshot;
+  } finally {
+    chrome.runtime.onMessage.removeListener(listener);
   }
-  return res.snapshot;
 }
 
 function resolveSite(linkUrl: string, hinted?: FanficSite): FanficSite {
@@ -56,27 +85,20 @@ function resolveSite(linkUrl: string, hinted?: FanficSite): FanficSite {
   return sourceFromLinkUrl(linkUrl) ?? "unknown";
 }
 
-/**
- * Full-scrape via content script tab, build EPUB, in-place replace via
- * POST /books/:bookId/fanfic-watch/replace. No delete+add fallback (contract).
- */
-export async function pullFanficUpdate(opts: {
-  bookId: number;
-  linkUrl: string;
-  libraryId: number;
-  site?: FanficSite;
-  onProgress?: PullProgressFn;
-}): Promise<PullResult> {
-  const { bookId, linkUrl, libraryId, onProgress } = opts;
-  const settings = await loadSettings();
-  if (!settings.apiKey.trim()) {
-    throw new Error("No API key configured. Open Options and paste a BookOrbit write API key.");
-  }
+async function scrapeViaBackgroundTab(
+  linkUrl: string,
+  bookId: number,
+  onProgress?: PullProgressFn,
+): Promise<WorkSnapshot> {
+  setPullFetchMode("tab");
+  await reportPullProgress(bookId, {
+    stage: "opening",
+    detail: "Opening background tab for full scrape…",
+    percent: null,
+    mode: "tab",
+  });
+  onProgress?.("tab", "Opening background tab for full scrape…");
 
-  await ensureHostPermission(settings.baseUrl);
-  const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
-
-  onProgress?.("tab", "Opening work page for full scrape…");
   const tab = await chrome.tabs.create({ url: linkUrl, active: false });
   if (tab.id == null) {
     throw new Error("Could not open a tab for Pull update");
@@ -109,18 +131,132 @@ export async function pullFanficUpdate(opts: {
         .catch(() => undefined);
     });
 
+    await reportPullProgress(bookId, {
+      stage: "scrape",
+      detail: "Fetching chapters…",
+      percent: 10,
+      mode: "tab",
+    });
     onProgress?.("scrape", "Fetching chapters…");
-    const raw = await scrapeFullWorkFromTab(tabId);
+
+    return await scrapeFullWorkFromTab(tabId, (detail, percent, current, total) => {
+      onProgress?.("scrape", detail);
+      void reportPullProgress(bookId, {
+        stage: "scrape",
+        detail,
+        percent: mapScrapePercent(percent),
+        current,
+        total,
+        mode: "tab",
+      });
+    });
+  } finally {
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      // tab may already be closed
+    }
+  }
+}
+
+async function scrapeQuietly(
+  linkUrl: string,
+  bookId: number,
+  onProgress?: PullProgressFn,
+): Promise<{ work: WorkSnapshot; mode: PullFetchMode }> {
+  const source = sourceFromLinkUrl(linkUrl);
+
+  // Prefer offscreen (no tab strip flash). AO3 is supported; others fall through.
+  if (source === "ao3") {
+    try {
+      setPullFetchMode("offscreen");
+      await reportPullProgress(bookId, {
+        stage: "opening",
+        detail: "Fetching quietly (no tab)…",
+        percent: null,
+        mode: "offscreen",
+      });
+      onProgress?.("opening", "Fetching quietly (no tab)…");
+
+      const work = await offscreenFullScrape(linkUrl, (p) => {
+        onProgress?.("scrape", p.detail || "Fetching chapters…");
+        void reportPullProgress(bookId, {
+          stage: "scrape",
+          detail: p.detail || "Fetching chapters…",
+          percent: mapScrapePercent(p.percent),
+          current: p.current,
+          total: p.total,
+          mode: "offscreen",
+        });
+      });
+      return { work, mode: "offscreen" };
+    } catch (err) {
+      if (err instanceof OffscreenUnsupportedError) {
+        // fall through
+      } else {
+        console.warn(
+          "[Send to BookOrbit] offscreen Pull scrape failed; falling back to background tab",
+          err,
+        );
+      }
+    }
+  }
+
+  const work = await scrapeViaBackgroundTab(linkUrl, bookId, onProgress);
+  return { work, mode: "tab" };
+}
+
+/**
+ * Full-scrape via offscreen (preferred) or background tab, build EPUB, in-place replace via
+ * POST /books/:bookId/fanfic-watch/replace. No delete+add fallback (contract).
+ */
+export async function pullFanficUpdate(opts: {
+  bookId: number;
+  linkUrl: string;
+  libraryId: number;
+  site?: FanficSite;
+  onProgress?: PullProgressFn;
+}): Promise<PullResult> {
+  const { bookId, linkUrl, libraryId, onProgress } = opts;
+  const settings = await loadSettings();
+  if (!settings.apiKey.trim()) {
+    throw new Error("No API key configured. Open Options and paste a BookOrbit write API key.");
+  }
+
+  await ensureHostPermission(settings.baseUrl);
+  const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
+
+  beginPullProgress(bookId);
+  await reportPullProgress(
+    bookId,
+    { stage: "queued", detail: "Pull started…", percent: null },
+    { force: true },
+  );
+
+  try {
+    const { work: raw, mode } = await scrapeQuietly(linkUrl, bookId, onProgress);
     const work = withCanonicalSourceUrl({ ...raw });
     const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
     if (!chaptersReady) {
       throw new Error("Chapter HTML incomplete after Pull scrape");
     }
 
+    await reportPullProgress(bookId, {
+      stage: "epub",
+      detail: "Building EPUB…",
+      percent: 75,
+      mode,
+    });
     onProgress?.("epub", "Building EPUB…");
     const epub = await buildEpub(work);
 
     const site = resolveSite(linkUrl, opts.site ?? work.source);
+    await reportPullProgress(bookId, {
+      stage: "upload",
+      detail: "In-place fanfic replace…",
+      percent: 88,
+      mode,
+    });
     onProgress?.("upload", "In-place fanfic replace…");
     const replaced = await client.replaceFanficWatchEpub(
       bookId,
@@ -135,6 +271,12 @@ export async function pullFanficUpdate(opts: {
       (d) => onProgress?.("upload", d),
     );
 
+    await reportPullProgress(bookId, {
+      stage: "metadata",
+      detail: "Refreshing metadata…",
+      percent: 96,
+      mode,
+    });
     onProgress?.("metadata", "Refreshing metadata…");
     try {
       const { me } = await client.validateKey();
@@ -156,20 +298,30 @@ export async function pullFanficUpdate(opts: {
       console.warn("[Send to BookOrbit] Pull metadata patch failed", err);
     }
 
+    await reportPullProgress(
+      bookId,
+      { stage: "done", detail: "Pulled (in-place replace)", percent: 100, mode },
+      { force: true },
+    );
     onProgress?.("done", "Pulled (in-place replace)");
+    await clearPullProgress(bookId);
+
     return {
       bookId: replaced.bookId ?? bookId,
       fileId: replaced.fileId,
       replacedInPlace: true,
       filename: epub.filename,
       resume: replaced.resume,
+      fetchMode: mode,
     };
-  } finally {
-    try {
-      await chrome.tabs.remove(tabId);
-    } catch {
-      // tab may already be closed
-    }
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    await reportPullProgress(
+      bookId,
+      { stage: "error", detail, percent: null },
+      { force: true },
+    ).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -192,7 +344,7 @@ export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
   }
 
   const sorted = [...items]
-    .filter((w: FanficWatch) => w.sourceUrl && !w.pullUnsupported)
+    .filter((w) => w.sourceUrl && !w.pullUnsupported)
     .sort((a, b) => {
       const sa = resolveSite(a.sourceUrl, a.site);
       const sb = resolveSite(b.sourceUrl, b.site);

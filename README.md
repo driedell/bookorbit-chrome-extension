@@ -6,7 +6,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
 - Options: base URL, API key guidance, default **library**, Ensure fanfic fields; popup picks **folder** (remembered)
-- Fanfic update checks: Daily/Weekly light meta poll + **Check now**; reports update-available to BookOrbit; **Pull update** full-scrapes on demand (AO3 → FFN → Wattpad). Pending Pull queue is drained every ~1 minute while Chrome runs (and on popup open / Check now)
+- Fanfic update checks: Daily/Weekly light meta poll + **Check now**; reports update-available to BookOrbit; **Pull update** full-scrapes on demand (AO3 → FFN → Wattpad). AO3 Pull prefers quiet offscreen fetch (background tab fallback); progress POSTs to BookOrbit for the Details “Waiting for extension” bar. Pending Pull queue is drained every ~1 minute while Chrome runs (and on popup open / Check now)
 - Validates the key with `GET /api/v1/auth/me`
 - Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)
@@ -93,12 +93,12 @@ Without BookOrbit running, you can still build (`npm run build`), unit-test (`np
 ## Permissions
 
 - `storage` — settings + last library/folder
-- `activeTab` / `tabs` — talk to the active fanfic tab; Pull opens a background tab for full scrape
-- `alarms` — Daily/Weekly light update checks
-- `offscreen` — DOM parse for light meta without a visible tab
+- `activeTab` / `tabs` — talk to the active fanfic tab; Pull uses a background tab only as fallback (AO3 prefers offscreen)
+- `alarms` — Daily/Weekly light update checks + 1-minute pending-Pull drain
+- `offscreen` — light meta + quiet AO3 Pull scrape without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit for Pull / Check now messages
+- `externally_connectable`: localhost BookOrbit for Pull / Check now / pull-progress messages
 
 ## Out of scope
 

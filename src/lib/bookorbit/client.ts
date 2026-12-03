@@ -1,4 +1,5 @@
 import type {
+  FanficPullProgressBody,
   FanficReplaceMeta,
   FanficReplaceResult,
   FanficReportUpdateBody,
@@ -435,6 +436,26 @@ export class BookOrbitClient {
   async reportFanficWatchUpdate(bookId: number, body: FanficReportUpdateBody): Promise<void> {
     try {
       await this.request(`/books/${bookId}/fanfic-watch/report-update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * POST /books/:bookId/fanfic-watch/pull-progress while Pull is in flight.
+   * BookOrbit should echo this on FanficWatch.pullProgress for the Details UI.
+   * 404/501 = endpoint not shipped yet → silent no-op.
+   */
+  async reportFanficPullProgress(bookId: number, body: FanficPullProgressBody): Promise<void> {
+    try {
+      await this.request(`/books/${bookId}/fanfic-watch/pull-progress`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

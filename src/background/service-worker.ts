@@ -2,6 +2,7 @@ import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorb
 import { syncAllFanficAlarms } from "../lib/update/alarms";
 import { getPollStatus, runLightPoll } from "../lib/update/poll";
 import { drainPendingPulls, pullFanficUpdate } from "../lib/update/pull";
+import { readPullProgress } from "../lib/update/pull-progress";
 import {
   FANFIC_PENDING_PULL_ALARM,
   FANFIC_POLL_ALARM,
@@ -62,6 +63,7 @@ function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
     t === "FANFIC_DRAIN_PENDING_PULLS" ||
     t === "FANFIC_PULL_UPDATE" ||
     t === "FANFIC_GET_POLL_STATUS" ||
+    t === "FANFIC_GET_PULL_PROGRESS" ||
     t === "FANFIC_SET_POLL_INTERVAL"
   );
 }
@@ -76,6 +78,10 @@ async function handleFanficMessage(
       const settings = await loadSettings();
       const status = await getPollStatus();
       return { ok: true, pollInterval: settings.pollInterval, status };
+    }
+    case "FANFIC_GET_PULL_PROGRESS": {
+      const progress = await readPullProgress(message.bookId);
+      return { ok: true, progress };
     }
     case "FANFIC_SET_POLL_INTERVAL": {
       const pollInterval = (message.pollInterval === "weekly" ? "weekly" : "daily") as PollInterval;

@@ -27,6 +27,8 @@ export interface FanficWatch {
   lastCheckedAt?: string | null;
   pullRequestedAt?: string | null;
   lastPulledAt?: string | null;
+  /** Present while Pull is in flight (BookOrbit echoes extension pull-progress POSTs). */
+  pullProgress?: FanficPullProgressView | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -39,6 +41,53 @@ export interface FanficReportUpdateBody {
   site?: FanficSite;
   /** When true, BookOrbit must not mark update-available. */
   unchanged?: boolean;
+}
+
+/** Pull scrape fetch mode (offscreen preferred; tab fallback). */
+export type PullFetchMode = "offscreen" | "tab";
+
+/**
+ * Stages for POST /books/:bookId/fanfic-watch/pull-progress.
+ * BookOrbit UI: indeterminate bar when percent is null/omitted; determinate when 0–100.
+ */
+export type PullProgressStage =
+  | "queued"
+  | "opening"
+  | "scrape"
+  | "epub"
+  | "upload"
+  | "metadata"
+  | "done"
+  | "error";
+
+/** Body for POST /books/:bookId/fanfic-watch/pull-progress (extension → BookOrbit). */
+export interface FanficPullProgressBody {
+  stage: PullProgressStage;
+  /** Human-readable status for the Details control. */
+  detail?: string;
+  /**
+   * Overall 0–100 when known. Omit or null for indeterminate
+   * (UI should show an indeterminate bar while pullRequestedAt is set).
+   */
+  percent?: number | null;
+  /** Optional chapter/part counters while scraping. */
+  current?: number;
+  total?: number;
+  /** How the extension is fetching the work (optional). */
+  mode?: PullFetchMode;
+}
+
+/**
+ * Echo shape BookOrbit should expose on FanficWatch / GET fanfic-watch
+ * while a pull is pending (cleared when replace succeeds or pullRequestedAt clears).
+ */
+export interface FanficPullProgressView extends FanficPullProgressBody {
+  updatedAt: string;
+}
+
+/** Local + FANFIC_GET_PULL_PROGRESS snapshot (includes bookId). */
+export interface FanficPullProgressState extends FanficPullProgressView {
+  bookId: number;
 }
 
 /** Query meta for POST /books/:bookId/fanfic-watch/replace */
@@ -82,6 +131,7 @@ export type FanficRuntimeMessage =
   | { type: "FANFIC_DRAIN_PENDING_PULLS" }
   | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl: string; libraryId: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
+  | { type: "FANFIC_GET_PULL_PROGRESS"; bookId?: number }
   | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval };
 
 /** Light meta poll cadence (Daily / Weekly). */
@@ -94,6 +144,8 @@ export const FANFIC_PENDING_PULL_ALARM = "fanfic-pending-pull";
 /** Minutes between pending-pull queue polls (contract: short interval while Chrome runs). */
 export const PENDING_PULL_PERIOD_MINUTES = 1;
 export const FANFIC_POLL_STATUS_KEY = "fanficPollStatus";
+/** chrome.storage.local key for the in-flight Pull progress snapshot. */
+export const FANFIC_PULL_PROGRESS_KEY = "fanficPullProgress";
 
 export interface FanficPollStatus {
   lastRunAt?: string;
