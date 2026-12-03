@@ -8,6 +8,7 @@ import {
   type WattpadPartParentFields,
 } from "./resolve";
 import {
+  isSubstantialWattpadPartHtml,
   normalizeWattpadPartHtml,
   resolveWattpadTextUrl,
   storytextUrlForPart,
@@ -166,23 +167,31 @@ function languageName(lang: WattpadStoryApi["language"]): string | undefined {
 }
 
 function chapterBodyFromDom(doc: Document = document): string {
-  const reading = doc.querySelector(
-    ".panel-reading, [data-test-id='story-part'] , article.story-parts, pre",
-  );
+  // Prefer real story paragraphs — ignore title/stats chrome wrappers.
+  const pres = Array.from(doc.querySelectorAll("pre[data-p-id], .panel-reading pre[data-p-id], div.page pre"));
+  if (pres.length) {
+    const html = pres.map((p) => `<p>${p.textContent || ""}</p>`).join("\n");
+    return isSubstantialWattpadPartHtml(html) ? html : "";
+  }
+  const reading = doc.querySelector(".panel-reading");
   if (reading) {
-    const paragraphs = reading.querySelectorAll("p, pre");
+    const paragraphs = reading.querySelectorAll("p[data-p-id], pre[data-p-id], p, pre");
     if (paragraphs.length) {
-      return Array.from(paragraphs)
+      const html = Array.from(paragraphs)
         .map((p) => `<p>${p.textContent || ""}</p>`)
         .join("\n");
+      return isSubstantialWattpadPartHtml(html) ? html : "";
     }
-    return reading.innerHTML;
-  }
-  const pres = Array.from(doc.querySelectorAll("pre[data-p-id], div.page pre"));
-  if (pres.length) {
-    return pres.map((p) => `<p>${p.textContent || ""}</p>`).join("\n");
   }
   return "";
+}
+
+function partIdFromChapterUrl(url: string): number {
+  try {
+    return Number(new URL(url, "https://www.wattpad.com").pathname.match(/^\/(\d+)/)?.[1]) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function fetchStorytextBody(url: string, diag: FetchDiag[]): Promise<string> {
@@ -274,11 +283,12 @@ async function fetchPartHtml(part: WattpadPart): Promise<string> {
     const doc = await fetchDocument(page);
     if (isLoginWall(doc)) throw new Error("login required");
     const html = chapterBodyFromDom(doc);
+    const ok = isSubstantialWattpadPartHtml(html);
     diag.push({
       step: "dom-fallback",
-      detail: html.trim() ? `ok ${html.length} chars` : "empty (SPA shell?)",
+      detail: ok ? `ok ${html.length} chars` : html.trim() ? `chrome-only ${html.length} chars` : "empty (SPA shell?)",
     });
-    if (html.trim()) return html;
+    if (ok) return html;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/login/i.test(msg)) throw new Error("login required");
@@ -400,6 +410,32 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
   }
 }
 
+function ensureCurrentPartInChapterList(
+  snapshot: WorkSnapshot,
+  partsById: Map<number, WattpadPart>,
+): void {
+  const onPart = partIdFromPath();
+  if (!onPart) return;
+  const id = Number(onPart);
+  if (!id) return;
+  if (snapshot.chapters.some((ch) => partIdFromChapterUrl(ch.url) === id)) return;
+
+  const known = partsById.get(id);
+  const title =
+    known?.title ||
+    textContent(document.querySelector("h1, .story-part-title, header h1")) ||
+    `Part ${onPart}`;
+  const url = known ? partUrl(known) : location.href;
+  // Unknown to story.parts — still include so Send from that part page does not drop it.
+  snapshot.chapters.unshift({ index: 1, title, url });
+  snapshot.chapters.forEach((ch, i) => {
+    ch.index = i + 1;
+  });
+  if (known) partsById.set(id, known);
+  else partsById.set(id, { id, title, url });
+  logWattpad(`Inserted current part ${id} missing from story.parts list`);
+}
+
 export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
   const snapshot = await scrapeWorkMetadataAsync();
   const warnings = [...(snapshot.scrapeWarnings || [])];
@@ -410,6 +446,8 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
     for (const p of cached) partsById.set(Number(p.id), p);
   }
 
+  ensureCurrentPartInChapterList(snapshot, partsById);
+
   logWattpad(`Fetching ${snapshot.chapters.length} parts for story ${snapshot.externalId}`);
 
   if (isLoginWall(document) && snapshot.chapters.length > 1) {
@@ -418,32 +456,56 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
     );
   }
 
+  const onPart = partIdFromPath();
+
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
     try {
-      const onPart = partIdFromPath();
-      let html = "";
-      if (onPart && ch.url.includes(`/${onPart}`)) {
-        if (isLoginWall(document)) throw new Error("login required");
-        html = chapterBodyFromDom(document);
+      const partId = partIdFromChapterUrl(ch.url);
+      if (!partId) {
+        warnings.push(`Part “${ch.title}”: could not parse Wattpad part id from URL.`);
+        continue;
       }
-      if (!html.trim()) {
-        const partId =
-          Number(new URL(ch.url, "https://www.wattpad.com").pathname.match(/^\/(\d+)/)?.[1]) || 0;
-        if (!partId) {
-          warnings.push(`Part “${ch.title}”: could not parse Wattpad part id from URL.`);
-          continue;
-        }
-        const known = partsById.get(partId);
+
+      // Always prefer apiv2 storytext. Part-page DOM often only has title/stats chrome
+      // (empty EPUB bodies); only use live DOM if it looks like real storytext.
+      let html = "";
+      const known = partsById.get(partId);
+      try {
         html = await fetchPartHtml({
           id: partId,
           title: ch.title,
           url: ch.url,
           text_url: known?.text_url,
         });
+      } catch (fetchErr) {
+        // If storytext failed for the open part, try live DOM as last resort.
+        if (onPart && String(partId) === onPart) {
+          if (isLoginWall(document)) throw fetchErr;
+          const domHtml = chapterBodyFromDom(document);
+          if (isSubstantialWattpadPartHtml(domHtml)) {
+            logWattpad(`Part ${partId}: using live DOM after storytext failure`);
+            html = domHtml;
+          } else {
+            throw fetchErr;
+          }
+        } else {
+          throw fetchErr;
+        }
       }
-      if (!html.trim()) {
-        warnings.push(`Part “${ch.title}” returned empty text (paywall, login, or empty part).`);
+
+      if (!isSubstantialWattpadPartHtml(html)) {
+        // Open tab chrome must not win over a failed/empty fetch
+        if (onPart && String(partId) === onPart) {
+          const domHtml = chapterBodyFromDom(document);
+          if (isSubstantialWattpadPartHtml(domHtml)) html = domHtml;
+        }
+      }
+
+      if (!isSubstantialWattpadPartHtml(html)) {
+        warnings.push(
+          `Part “${ch.title}” returned empty or chrome-only text (paywall, login, or SPA shell).`,
+        );
         continue;
       }
       filled.push({ ...ch, html });
