@@ -96,6 +96,20 @@ type CheckNowResponse = {
   watchesAvailable?: boolean;
 };
 
+/** Popup status line for FANFIC_CHECK_NOW — detect-only; omit pull count. */
+function formatCheckStatusSummary(res: CheckNowResponse): string {
+  const checked = res.checked ?? 0;
+  const updates = res.updates ?? 0;
+  const errors = res.errors ?? 0;
+  const filesLabel = checked === 1 ? "1 file" : `${checked} files`;
+  const updatesLabel =
+    updates === 1 ? "1 update available" : `${updates} updates available`;
+  const errorHint =
+    errors > 0 ? (errors === 1 ? ", 1 error" : `, ${errors} errors`) : "";
+  const detail = res.detail ? ` ${res.detail}` : "";
+  return `Checked ${filesLabel}, ${updatesLabel}${errorHint}. Light check only — nothing will be pulled.${detail}`;
+}
+
 async function handleCheckUpdatesClick() {
   if (!checkUpdatesBtn || sendInFlight) return;
   checkUpdatesBtn.disabled = true;
@@ -111,13 +125,11 @@ async function handleCheckUpdatesClick() {
       return;
     }
     clearError();
-    const detail = res.detail ? ` ${res.detail}` : "";
-    const summary = `Checked ${res.checked ?? 0}, ${res.updates ?? 0} update(s), ${res.errors ?? 0} error(s), ${res.pulls ?? 0} pull(s).${detail}`;
     if (statusEl) {
       statusEl.textContent =
         res.watchesAvailable === false
           ? "BookOrbit watches API not ready yet — nothing to check."
-          : summary;
+          : formatCheckStatusSummary(res);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
