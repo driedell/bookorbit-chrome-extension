@@ -153,12 +153,10 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
   const rating = tagsFromDd(metaDd(doc, "rating"))[0];
   const warnings = tagsFromDd(metaDd(doc, "warning"));
   const fandoms = tagsFromDd(metaDd(doc, "fandom"));
-  const freeform = [
-    ...tagsFromDd(metaDd(doc, "category")),
-    ...tagsFromDd(metaDd(doc, "relationship")),
-    ...tagsFromDd(metaDd(doc, "character")),
-    ...tagsFromDd(metaDd(doc, "freeform")),
-  ];
+  const categories = tagsFromDd(metaDd(doc, "category"));
+  const relationships = tagsFromDd(metaDd(doc, "relationship"));
+  const characters = tagsFromDd(metaDd(doc, "character"));
+  const additionalTags = tagsFromDd(metaDd(doc, "freeform"));
   const publishedAt =
     textContent(doc.querySelector("dl.stats dd.published, .stats .published")) || undefined;
   const updatedAt =
@@ -175,9 +173,12 @@ export function scrapeWorkMetadataFromDocument(doc: Document, pageUrl: string): 
     authors: authors.length ? authors : ["Anonymous"],
     summary,
     language,
-    tags: freeform,
+    tags: additionalTags,
     fandoms,
     warnings,
+    categories,
+    relationships,
+    characters,
     rating,
     seriesName: series.seriesName,
     seriesIndex: series.seriesIndex,

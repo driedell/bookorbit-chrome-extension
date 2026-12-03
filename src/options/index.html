@@ -28,8 +28,8 @@
           <li><strong>Edit metadata</strong> — required for title, series, Link, tags</li>
           <li><strong>Delete books</strong> — required to overwrite by Link URL</li>
           <li>
-            <strong>Manage libraries</strong> (optional) — lets this extension auto-create Link /
-            Fandoms / Warnings / Rating custom fields
+            <strong>Manage libraries</strong> (optional) — lets this extension auto-create fanfic
+            custom fields (Link, tags, Complete, …)
           </li>
         </ul>
         <p class="tip">
@@ -88,12 +88,17 @@
           these on your default library when the key has <code>manage_libraries</code>:
         </p>
         <ul>
-          <li><strong>Link</strong> (type Link/url) — canonical work URL for overwrite matching</li>
-          <li><strong>Fandoms</strong>, <strong>Warnings</strong>, <strong>Rating</strong> (text)</li>
+          <li><strong>Link</strong> (url) — canonical work URL for overwrite matching</li>
+          <li>
+            <strong>Fandoms</strong>, <strong>Warnings</strong>, <strong>Rating</strong>,
+            <strong>Relationships</strong>, <strong>Characters</strong>,
+            <strong>Categories</strong>, <strong>Additional Tags</strong> (text for now)
+          </li>
+          <li><strong>Complete</strong> (yes/no checkbox)</li>
         </ul>
         <p>
           Without Manage libraries, create those fields in BookOrbit and enable them on the target
-          library. Prefixed tags are not used.
+          library. Prefixed tags are not used. Multi-value list fields come later.
         </p>
       </section>
     </main>

@@ -22,9 +22,14 @@ export interface WorkSnapshot {
   authors: string[];
   summary: string;
   language?: string;
+  /** Additional / freeform tags (AO3 freeform; Wattpad tags). */
   tags: string[];
   fandoms: string[];
   warnings: string[];
+  relationships?: string[];
+  characters?: string[];
+  /** AO3 category tags (M/M, Gen, …) or FFN genres. */
+  categories?: string[];
   rating?: string;
   seriesName?: string;
   /** Numeric series position label (e.g. "1" or "1.5"); free text is omitted at metadata map time. */

@@ -9,12 +9,17 @@ export interface DesiredFanficField {
   type: CustomMetadataFieldType;
 }
 
-/** Fields the extension writes for fanfic uploads. */
+/** Fields the extension writes for fanfic uploads (text until list-field lands). */
 export const DESIRED_FANFIC_FIELDS: DesiredFanficField[] = [
   { label: LINK_FIELD_LABEL, type: "url" },
   { label: "Fandoms", type: "text" },
   { label: "Warnings", type: "text" },
   { label: "Rating", type: "text" },
+  { label: "Relationships", type: "text" },
+  { label: "Characters", type: "text" },
+  { label: "Categories", type: "text" },
+  { label: "Additional Tags", type: "text" },
+  { label: "Complete", type: "boolean" },
 ];
 
 export interface EnsureFanficFieldsResult {
@@ -38,7 +43,7 @@ function findMatchingField(
 }
 
 /**
- * Ensure Link / Fandoms / Warnings / Rating exist and are enabled on `libraryId`.
+ * Ensure fanfic custom fields exist and are enabled on `libraryId`.
  * Creating or enabling requires `manage_libraries`. Without it, returns guidance warnings.
  */
 export async function ensureFanficCustomFields(

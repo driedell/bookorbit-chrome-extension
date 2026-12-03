@@ -12,7 +12,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 - Uploads via library multipart or chunked upload
 - PATCHes metadata, including the canonical work URL into a custom **Link** field
 - If a book in the target library already has that Link URL, **overwrites** it instead of duplicating
-- Auto-creates/enables **Link**, **Fandoms**, **Warnings**, **Rating** when the key has `manage_libraries`
+- Auto-creates/enables fanfic custom fields (Link, Fandoms, Warnings, Rating, Relationships, Characters, Categories, Additional Tags, Complete) when the key has `manage_libraries`
 - Popup uses Options destination defaults; success shows `bookId` only
 - Wattpad login walls / rate limits soft-fail with clear popup warnings
 
@@ -26,7 +26,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
    - **Manage libraries** (`manage_libraries`) — optional; enables auto-create of fanfic custom fields
 3. Prefer scoping the key to your fanfic library (e.g. FanFics).
 
-Custom fields **Link** (url), **Fandoms** / **Warnings** / **Rating** (text) are created or enabled on Send when Manage libraries is present; otherwise create them in BookOrbit.
+Custom fields auto-created when Manage libraries is present: **Link** (url); **Fandoms**, **Warnings**, **Rating**, **Relationships**, **Characters**, **Categories**, **Additional Tags** (text); **Complete** (checkbox). Otherwise create them in BookOrbit.
 
 ## Develop / build
 

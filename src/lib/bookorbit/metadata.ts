@@ -52,10 +52,28 @@ function findField(
   });
 }
 
+function pushJoinedText(
+  customMetadata: NonNullable<UpdateBookMetadataDto["customMetadata"]>,
+  warnings: string[],
+  fields: CustomMetadataFieldSummary[],
+  libraryId: number,
+  values: string[] | undefined,
+  labels: string[],
+  missingLabel: string,
+): void {
+  if (!values?.length) return;
+  const field = findField(fields, libraryId, { labels, type: "text" });
+  if (field) {
+    customMetadata.push({ fieldId: field.id, value: values.join(", ") });
+  } else {
+    warnings.push(`${missingLabel} custom field not found; values were not written.`);
+  }
+}
+
 /**
  * Map WorkSnapshot → UpdateBookMetadataDto.
- * Prefers custom fields for Link / fandoms / warnings / rating when present on the library.
- * Does not invent prefixed tags for fandoms/warnings/rating.
+ * Prefers custom fields for fanfic metadata when present on the library.
+ * Does not invent prefixed tags for fandoms/warnings/rating/etc.
  */
 export function mapWorkToMetadata(
   work: WorkSnapshot,
@@ -76,25 +94,16 @@ export function mapWorkToMetadata(
     );
   }
 
-  const fandomField = findField(fields, libraryId, {
-    labels: ["Fandoms", "Fandom"],
-    type: "text",
-  });
-  if (fandomField && work.fandoms.length) {
-    customMetadata.push({ fieldId: fandomField.id, value: work.fandoms.join(", ") });
-  } else if (work.fandoms.length) {
-    warnings.push("Fandoms custom field not found; fandoms were not written (not using prefixed tags).");
-  }
-
-  const warningsField = findField(fields, libraryId, {
-    labels: ["Warnings", "Archive Warnings"],
-    type: "text",
-  });
-  if (warningsField && work.warnings.length) {
-    customMetadata.push({ fieldId: warningsField.id, value: work.warnings.join(", ") });
-  } else if (work.warnings.length) {
-    warnings.push("Warnings custom field not found; warnings were not written.");
-  }
+  pushJoinedText(customMetadata, warnings, fields, libraryId, work.fandoms, ["Fandoms", "Fandom"], "Fandoms");
+  pushJoinedText(
+    customMetadata,
+    warnings,
+    fields,
+    libraryId,
+    work.warnings,
+    ["Warnings", "Archive Warnings"],
+    "Warnings",
+  );
 
   const ratingField = findField(fields, libraryId, {
     labels: ["Rating", "AO3 Rating"],
@@ -104,6 +113,55 @@ export function mapWorkToMetadata(
     customMetadata.push({ fieldId: ratingField.id, value: work.rating });
   } else if (work.rating) {
     warnings.push("Rating custom field not found; rating was not written.");
+  }
+
+  pushJoinedText(
+    customMetadata,
+    warnings,
+    fields,
+    libraryId,
+    work.relationships,
+    ["Relationships", "Relationship"],
+    "Relationships",
+  );
+  pushJoinedText(
+    customMetadata,
+    warnings,
+    fields,
+    libraryId,
+    work.characters,
+    ["Characters", "Character"],
+    "Characters",
+  );
+  pushJoinedText(
+    customMetadata,
+    warnings,
+    fields,
+    libraryId,
+    work.categories,
+    ["Categories", "Category"],
+    "Categories",
+  );
+  pushJoinedText(
+    customMetadata,
+    warnings,
+    fields,
+    libraryId,
+    work.tags,
+    ["Additional Tags", "Additional Tag", "Freeform"],
+    "Additional Tags",
+  );
+
+  if (typeof work.complete === "boolean") {
+    const completeField = findField(fields, libraryId, {
+      labels: ["Complete", "Completed"],
+      type: "boolean",
+    });
+    if (completeField) {
+      customMetadata.push({ fieldId: completeField.id, value: work.complete });
+    } else {
+      warnings.push("Complete custom field not found; completion status was not written.");
+    }
   }
 
   const seriesIndex = sanitizeSeriesIndex(work.seriesIndex);

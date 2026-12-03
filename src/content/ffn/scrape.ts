@@ -65,6 +65,40 @@ function fandomFromPage(): string[] {
   return single ? [single] : [];
 }
 
+/** Character names from profile links (/c/) or the plain list after the meta line. */
+function charactersFromProfile(profile: Element): string[] {
+  const fromLinks = Array.from(profile.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]'))
+    .map((a) => textContent(a))
+    .filter(Boolean);
+  if (fromLinks.length) return [...new Set(fromLinks)];
+
+  const metaEl = profile.querySelector("span.xgray.xcontrast_txt, span.xgray");
+  if (!metaEl) return [];
+  let node: ChildNode | null = metaEl.nextSibling;
+  while (node) {
+    const raw =
+      node.nodeType === Node.TEXT_NODE
+        ? (node.textContent || "").replace(/\s+/g, " ").trim()
+        : node instanceof Element
+          ? textContent(node)
+          : "";
+    if (!raw) {
+      node = node.nextSibling;
+      continue;
+    }
+    // FFN often puts "Harry P., Hermione G." right after the gray meta line.
+    if (/^id:/i.test(raw) || raw.length > 200) return [];
+    if (/^(Reviews|Favs|Follows|Published|Updated|Status|Chapters|Words):/i.test(raw)) {
+      return [];
+    }
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s.length < 80);
+  }
+  return [];
+}
+
 export function scrapeWorkMetadata(): WorkSnapshot {
   const externalId = storyIdFromLocation();
   const profile = profileRoot();
@@ -99,9 +133,11 @@ export function scrapeWorkMetadata(): WorkSnapshot {
     authors: authors.length ? authors : ["Anonymous"],
     summary,
     language: meta.language,
-    tags: meta.genres,
+    tags: [],
     fandoms: fandomFromPage(),
     warnings: [],
+    categories: meta.genres,
+    characters: charactersFromProfile(profile),
     rating: meta.rating,
     publishedAt: meta.publishedAt,
     updatedAt: meta.updatedAt,
