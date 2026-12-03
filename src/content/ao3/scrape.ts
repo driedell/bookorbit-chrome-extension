@@ -1,3 +1,4 @@
+import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import {
   extractChapterTitle,
@@ -150,7 +151,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
   const series = parseSeries();
   const chapters = discoverChapters(externalId);
 
-  return {
+  return withCanonicalSourceUrl({
     source: "ao3",
     sourceUrl: canonicalWorkUrl(externalId),
     externalId,
@@ -169,7 +170,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
     wordCount: parseWordCount(),
     complete: parseComplete(),
     chapters,
-  };
+  });
 }
 
 export async function scrapeWorkWithChapters(

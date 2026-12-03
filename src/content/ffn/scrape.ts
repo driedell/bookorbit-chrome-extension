@@ -1,3 +1,4 @@
+import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 import { parseFfnMetaLine } from "./meta";
@@ -86,7 +87,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
     );
   const meta = parseFfnMetaLine(textContent(metaEl));
 
-  return {
+  return withCanonicalSourceUrl({
     source: "ffn",
     sourceUrl: canonicalStoryUrl(externalId, 1),
     externalId,
@@ -103,7 +104,7 @@ export function scrapeWorkMetadata(): WorkSnapshot {
     wordCount: meta.wordCount,
     complete: meta.complete,
     chapters: discoverChapters(externalId),
-  };
+  });
 }
 
 export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {

@@ -228,12 +228,13 @@ sendBtn.addEventListener("click", () => {
       hide(progressEl);
       bookIdEl.textContent = String(result.bookId);
       const notes = [
+        result.overwritten ? "Updated existing book (matched Link URL)." : "",
         ...(snapshot.scrapeWarnings || []),
         ...result.metadataWarnings,
       ].filter(Boolean);
       metaWarningsEl.textContent = notes.join(" ") || "";
       show(successEl);
-      statusEl.textContent = "Done.";
+      statusEl.textContent = result.overwritten ? "Updated existing book." : "Done.";
     } catch (err) {
       hide(progressEl);
       setError(err instanceof Error ? err.message : String(err));

@@ -1,13 +1,17 @@
 import type {
   AuthMeResponse,
+  BookDetail,
+  BooksPage,
   CreateUploadSessionRequest,
   CustomMetadataFieldSummary,
   UpdateBookMetadataDto,
   UploadCapabilitiesResponse,
   UploadResult,
   UploadSessionResponse,
+  UploadTarget,
 } from "./types";
 import {
+  REQUIRED_DELETE_PERMISSION,
   REQUIRED_METADATA_PERMISSION,
   REQUIRED_UPLOAD_PERMISSION,
   UPLOAD_CHUNK_FALLBACK_BYTES,
@@ -77,14 +81,15 @@ export class BookOrbitClient {
     return this.request<AuthMeResponse>("/auth/me");
   }
 
-  async validateKey(): Promise<{ me: AuthMeResponse; missing: string[] }> {
+  async validateKey(): Promise<{ me: AuthMeResponse; missing: string[]; hasDelete: boolean }> {
     const me = await this.getMe();
     const perms = new Set(me.permissions ?? []);
     const hasAll = perms.has("*") || Boolean(me.isSuperuser);
     const missing: string[] = [];
     if (!hasAll && !perms.has(REQUIRED_UPLOAD_PERMISSION)) missing.push(REQUIRED_UPLOAD_PERMISSION);
     if (!hasAll && !perms.has(REQUIRED_METADATA_PERMISSION)) missing.push(REQUIRED_METADATA_PERMISSION);
-    return { me, missing };
+    const hasDelete = hasAll || perms.has(REQUIRED_DELETE_PERMISSION);
+    return { me, missing, hasDelete };
   }
 
   async getUploadCapabilities(): Promise<UploadCapabilitiesResponse> {
@@ -93,6 +98,53 @@ export class BookOrbitClient {
 
   async listActiveCustomMetadataFields(): Promise<CustomMetadataFieldSummary[]> {
     return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
+  }
+
+  /**
+   * Find books in a library whose custom field matches a URL exactly.
+   * Uses POST /libraries/:id/books (KeyReadSafe — works with API keys).
+   */
+  async findBooksByCustomUrl(
+    libraryId: number,
+    fieldId: number,
+    url: string,
+  ): Promise<BooksPage> {
+    return this.request<BooksPage>(`/libraries/${libraryId}/books`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filter: {
+          type: "group",
+          join: "AND",
+          rules: [
+            {
+              type: "rule",
+              field: `custom:${fieldId}`,
+              operator: "eq",
+              value: url,
+            },
+          ],
+        },
+        sort: [{ field: "title", dir: "asc" }],
+        pagination: { page: 0, size: 10 },
+      }),
+    });
+  }
+
+  async getBookDetail(bookId: number): Promise<BookDetail> {
+    return this.request<BookDetail>(`/books/${bookId}`);
+  }
+
+  async deleteBookFile(fileId: number): Promise<void> {
+    await this.request(`/books/files/${fileId}`, { method: "DELETE" });
+  }
+
+  async deleteBooks(bookIds: number[]): Promise<unknown> {
+    return this.request(`/books`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookIds }),
+    });
   }
 
   async uploadToLibrary(
@@ -105,17 +157,74 @@ export class BookOrbitClient {
     const capabilities = await this.getUploadCapabilities();
     const chunkSize = capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
     const maxDirect = Math.min(chunkSize, capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY);
+    const target: UploadTarget = {
+      kind: "library",
+      libraryId,
+      ...(folderId != null ? { folderId } : {}),
+    };
 
     if (file.size <= maxDirect) {
       onProgress?.("Uploading EPUB…");
-      return this.multipartUpload(libraryId, file, filename, folderId);
+      return this.multipartLibraryUpload(libraryId, file, filename, folderId);
     }
 
     onProgress?.("Starting chunked upload…");
-    return this.chunkedUpload(libraryId, file, filename, folderId, chunkSize, onProgress);
+    return this.chunkedUpload(target, file, filename, chunkSize, onProgress);
   }
 
-  private async multipartUpload(
+  /**
+   * Replace content on an existing book_per_folder book: delete prior EPUB/KEPUB files,
+   * then attach the new file. Requires library_delete_books + library_upload.
+   */
+  async replaceBookEpub(
+    bookId: number,
+    file: Blob,
+    filename: string,
+    onProgress?: (detail: string) => void,
+  ): Promise<UploadResult> {
+    const detail = await this.getBookDetail(bookId);
+    const epubFiles = (detail.files || []).filter((f) => {
+      const fmt = (f.format || "").toLowerCase();
+      return fmt === "epub" || fmt === "kepub";
+    });
+
+    for (const f of epubFiles) {
+      onProgress?.(`Removing previous file ${f.filename || f.id}…`);
+      try {
+        await this.deleteBookFile(f.id);
+      } catch (err) {
+        if (err instanceof BookOrbitApiError && err.status === 403) {
+          throw new BookOrbitApiError(
+            `Cannot overwrite existing book: API key needs ${REQUIRED_DELETE_PERMISSION} to replace the EPUB file.`,
+            403,
+            err.body,
+          );
+        }
+        throw err;
+      }
+    }
+
+    const capabilities = await this.getUploadCapabilities();
+    const chunkSize = capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
+    const maxDirect = Math.min(chunkSize, capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY);
+
+    if (file.size <= maxDirect) {
+      onProgress?.("Uploading replacement EPUB…");
+      await this.multipartAddFile(bookId, file, filename);
+    } else {
+      onProgress?.("Starting chunked replacement upload…");
+      await this.chunkedUpload({ kind: "existing_book", bookId }, file, filename, chunkSize, onProgress);
+    }
+
+    return {
+      bookId,
+      filename,
+      format: "epub",
+      sizeBytes: file.size,
+    };
+  }
+
+  private async multipartLibraryUpload(
     libraryId: number,
     file: Blob,
     filename: string,
@@ -141,11 +250,29 @@ export class BookOrbitClient {
     return this.parseJson<UploadResult>(res);
   }
 
+  private async multipartAddFile(bookId: number, file: Blob, filename: string): Promise<void> {
+    const form = new FormData();
+    form.append("file", file, filename);
+    const res = await fetch(`${this.apiRoot()}/books/${bookId}/files`, {
+      method: "POST",
+      headers: this.headers(),
+      body: form,
+    });
+    if (!res.ok) {
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        body = undefined;
+      }
+      throw new BookOrbitApiError(`Add file failed (${res.status})`, res.status, body);
+    }
+  }
+
   private async chunkedUpload(
-    libraryId: number,
+    target: UploadTarget,
     file: Blob,
     filename: string,
-    folderId: number | null | undefined,
     chunkSize: number,
     onProgress?: (detail: string) => void,
   ): Promise<UploadResult> {
@@ -158,11 +285,7 @@ export class BookOrbitClient {
       filename,
       sizeBytes: file.size,
       idempotencyKey,
-      target: {
-        kind: "library",
-        libraryId,
-        ...(folderId != null ? { folderId } : {}),
-      },
+      target,
       contentType: "application/epub+zip",
     };
 
@@ -197,7 +320,9 @@ export class BookOrbitClient {
     const completed = await this.request<UploadSessionResponse>(`/uploads/${session.id}/complete`, {
       method: "POST",
     });
-    if (!completed.bookId) {
+    const bookId =
+      completed.bookId ?? (target.kind === "existing_book" ? target.bookId : null);
+    if (!bookId) {
       throw new BookOrbitApiError(
         completed.errorMessage || "Upload completed without a bookId",
         500,
@@ -205,7 +330,7 @@ export class BookOrbitClient {
       );
     }
     return {
-      bookId: completed.bookId,
+      bookId,
       filename,
       format: "epub",
       sizeBytes: file.size,

@@ -32,12 +32,45 @@ export interface UploadResult {
   sizeBytes: number;
 }
 
+export type UploadTarget =
+  | { kind: "library"; libraryId: number; folderId?: number }
+  | { kind: "existing_book"; bookId: number };
+
 export interface CreateUploadSessionRequest {
   filename: string;
   sizeBytes: number;
   idempotencyKey: string;
-  target: { kind: "library"; libraryId: number; folderId?: number };
+  target: UploadTarget;
   contentType?: string;
+}
+
+export interface BookFileRef {
+  id: number;
+  format: string | null;
+  role: string;
+  filename?: string | null;
+  sizeBytes?: number | null;
+}
+
+export interface BookCard {
+  id: number;
+  libraryId?: number;
+  title: string | null;
+  files: BookFileRef[];
+  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;
+}
+
+export interface BooksPage {
+  items: BookCard[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface BookDetail {
+  id: number;
+  libraryId: number;
+  files: BookFileRef[];
 }
 
 export interface UploadSessionResponse {
@@ -78,4 +111,6 @@ export interface UpdateBookMetadataDto {
 
 export const REQUIRED_UPLOAD_PERMISSION = "library_upload";
 export const REQUIRED_METADATA_PERMISSION = "library_edit_metadata";
+/** Needed to delete the previous EPUB when overwriting by Link URL. */
+export const REQUIRED_DELETE_PERMISSION = "library_delete_books";
 export const UPLOAD_CHUNK_FALLBACK_BYTES = 16 * 1024 * 1024;

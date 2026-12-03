@@ -9,7 +9,8 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 - Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML)
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)
 - Uploads via library multipart or chunked upload
-- PATCHes metadata, including source URL into a custom **Link** field named **Link**
+- PATCHes metadata, including the canonical work/chapter-1 URL into a custom **Link** field named **Link** (normalized even if you open a later chapter)
+- If a book in the target library already has that Link URL, **overwrites** it (replace EPUB) instead of duplicating
 - Popup success shows `bookId` only (no new tab)
 - Wattpad login walls / rate limits soft-fail with clear popup warnings (partial chapter sets when possible)
 
@@ -19,6 +20,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 2. A **write** API key with:
    - `library_upload`
    - `library_edit_metadata`
+   - `library_delete_books` (required to **overwrite** an existing book that already has the same Link URL)
 3. On the target library, a custom metadata field:
    - Type: **Link** (`url`)
    - Display name: **Link**

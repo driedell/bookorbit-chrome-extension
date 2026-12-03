@@ -1,3 +1,4 @@
+import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
 
@@ -236,7 +237,7 @@ function scrapeFromDomFallback(storyId: string): WorkSnapshot {
     );
   }
 
-  return {
+  return withCanonicalSourceUrl({
     source: "wattpad",
     sourceUrl: `https://www.wattpad.com/story/${storyId}`,
     externalId: storyId,
@@ -248,7 +249,7 @@ function scrapeFromDomFallback(storyId: string): WorkSnapshot {
     warnings: [],
     chapters,
     scrapeWarnings: ["Used DOM fallback (Wattpad API metadata unavailable)."],
-  };
+  });
 }
 
 export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
@@ -269,7 +270,7 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
       return scrapeFromDomFallback(storyId);
     }
 
-    return {
+    return withCanonicalSourceUrl({
       source: "wattpad",
       sourceUrl: story.url || `https://www.wattpad.com/story/${storyId}`,
       externalId: String(story.id || storyId),
@@ -284,7 +285,8 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
       complete: story.completed,
       coverUrl: story.cover,
       chapters,
-    };
+    });
+
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/login/i.test(msg) || /rate-limited/i.test(msg)) {

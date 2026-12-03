@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { canonicalWorkUrl, withCanonicalSourceUrl } from "./canonical-url";
+
+describe("canonicalWorkUrl", () => {
+  it("normalizes AO3 chapter URLs to the work URL", () => {
+    expect(
+      canonicalWorkUrl("ao3", "https://archiveofourown.org/works/94638931/chapters/252649561"),
+    ).toBe("https://archiveofourown.org/works/94638931");
+    expect(canonicalWorkUrl("ao3", "https://archiveofourown.org/works/1?view_full_work=true")).toBe(
+      "https://archiveofourown.org/works/1",
+    );
+  });
+
+  it("normalizes FFN chapter and mobile URLs to www chapter 1", () => {
+    expect(canonicalWorkUrl("ffn", "https://www.fanfiction.net/s/123/5/Some-Title")).toBe(
+      "https://www.fanfiction.net/s/123/1/",
+    );
+    expect(canonicalWorkUrl("ffn", "https://m.fanfiction.net/s/123/2/")).toBe(
+      "https://www.fanfiction.net/s/123/1/",
+    );
+  });
+
+  it("normalizes Wattpad part pages when story id is provided", () => {
+    expect(canonicalWorkUrl("wattpad", "https://www.wattpad.com/987-chapter-two", "555")).toBe(
+      "https://www.wattpad.com/story/555",
+    );
+    expect(canonicalWorkUrl("wattpad", "https://www.wattpad.com/story/555-hello")).toBe(
+      "https://www.wattpad.com/story/555",
+    );
+  });
+});
+
+describe("withCanonicalSourceUrl", () => {
+  it("rewrites snapshot.sourceUrl in place", () => {
+    const snap = {
+      source: "ao3" as const,
+      sourceUrl: "https://archiveofourown.org/works/9/chapters/1",
+      externalId: "9",
+    };
+    withCanonicalSourceUrl(snap);
+    expect(snap.sourceUrl).toBe("https://archiveofourown.org/works/9");
+  });
+});
