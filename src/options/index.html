@@ -17,6 +17,20 @@
         </p>
       </header>
 
+      <section class="card recommend" aria-labelledby="library-rec-title">
+        <h2 id="library-rec-title">Use a separate FanFics library</h2>
+        <p>
+          Fanfic works need different custom fields (Link, Warnings, Relationships, Complete, …)
+          than normal books. Keep them in their own library so those fields do not clutter your
+          main collection.
+        </p>
+        <p class="howto">
+          In BookOrbit: <strong>Settings → Libraries</strong> → create a new library (e.g.
+          “FanFics”). Then set it as the default destination below, and scope your API key to that
+          library when you create the key.
+        </p>
+      </section>
+
       <section class="card guidance" aria-labelledby="key-guide-title">
         <h2 id="key-guide-title">API key setup</h2>
         <p>
@@ -29,13 +43,10 @@
           <li><strong>Delete books</strong> — required to overwrite by Link URL</li>
           <li>
             <strong>Manage libraries</strong> (optional) — lets this extension auto-create fanfic
-            custom fields (Link, tags, Complete, …)
+            custom fields (Link, Warnings, Complete, …)
           </li>
         </ul>
-        <p class="tip">
-          Tip: scope the key to your fanfic library (e.g. “FanFics”) so uploads only land where you
-          intend.
-        </p>
+        <p class="tip">Prefer scoping the key to your FanFics library only.</p>
       </section>
 
       <form id="form" class="form card">

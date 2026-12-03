@@ -82,11 +82,28 @@ h2 {
 }
 
 .guidance p,
-.help p {
+.help p,
+.recommend p {
   margin: 0 0 10px;
   color: var(--muted);
   line-height: 1.55;
   font-size: 0.92rem;
+}
+
+.recommend {
+  border-color: rgba(0, 191, 165, 0.28);
+  background:
+    linear-gradient(135deg, rgba(0, 191, 165, 0.1), transparent 55%),
+    var(--bg-elevated);
+}
+
+.recommend .howto {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid rgba(0, 191, 165, 0.25);
 }
 
 .tip {
