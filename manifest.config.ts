@@ -5,10 +5,22 @@ export default defineManifest({
   name: "Send to BookOrbit",
   description:
     "Send AO3, FanFiction.net, and Wattpad works to your BookOrbit library as EPUB.",
-  version: "0.3.7",
+  version: "0.3.8",
+  icons: {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png",
+  },
   action: {
     default_popup: "src/popup/index.html",
     default_title: "Send to BookOrbit",
+    default_icon: {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png",
+    },
   },
   options_ui: {
     page: "src/options/index.html",
