@@ -72,8 +72,8 @@ function pushJoinedText(
 
 /**
  * Map WorkSnapshot → UpdateBookMetadataDto.
- * Prefers custom fields for fanfic metadata when present on the library.
- * Does not invent prefixed tags for fandoms/warnings/rating/etc.
+ * Fandoms → built-in genres; freeform/additional → built-in tags.
+ * Other fanfic facets use custom fields when present on the library.
  */
 export function mapWorkToMetadata(
   work: WorkSnapshot,
@@ -94,7 +94,6 @@ export function mapWorkToMetadata(
     );
   }
 
-  pushJoinedText(customMetadata, warnings, fields, libraryId, work.fandoms, ["Fandoms", "Fandom"], "Fandoms");
   pushJoinedText(
     customMetadata,
     warnings,
@@ -142,15 +141,6 @@ export function mapWorkToMetadata(
     ["Categories", "Category"],
     "Categories",
   );
-  pushJoinedText(
-    customMetadata,
-    warnings,
-    fields,
-    libraryId,
-    work.tags,
-    ["Additional Tags", "Additional Tag", "Freeform"],
-    "Additional Tags",
-  );
 
   if (typeof work.complete === "boolean") {
     const completeField = findField(fields, libraryId, {
@@ -187,6 +177,7 @@ export function mapWorkToMetadata(
     description: work.summary || undefined,
     language: work.language || undefined,
     tags: work.tags.length ? work.tags : undefined,
+    genres: work.fandoms.length ? work.fandoms : undefined,
     seriesName: seriesName && seriesIndex ? seriesName : undefined,
     seriesIndex: seriesName && seriesIndex ? seriesIndex : undefined,
     publishedDate: dates.publishedDate,

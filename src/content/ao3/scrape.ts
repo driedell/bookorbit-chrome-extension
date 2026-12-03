@@ -39,14 +39,30 @@ function parseWordCount(doc: Document): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-function parseComplete(doc: Document): boolean | undefined {
-  const chaptersDd = doc.querySelector("dl.stats dd.chapters, .stats .chapters");
-  const raw = textContent(chaptersDd);
-  if (!raw) return undefined;
-  const m = raw.match(/^(\d+)\s*\/\s*(\d+|\\?)$/);
-  if (!m) return undefined;
-  if (m[2] === "?") return false;
-  return m[1] === m[2];
+/**
+ * AO3 completion from Chapters `current/total` (e.g. 5/5, 3/?, 1/1).
+ * Falls back to Status: Completed when chapter counts are missing.
+ */
+export function parseComplete(doc: Document): boolean | undefined {
+  const chaptersDd = doc.querySelector(
+    "dl.stats dd.chapters, dl.stats .chapters, .stats dd.chapters, .stats .chapters",
+  );
+  const raw = textContent(chaptersDd).replace(/,/g, "");
+  if (raw) {
+    // Allow nested links ("<a>5</a>/5" → "5/5"); do not require whole-string match.
+    const m = raw.match(/(\d+)\s*\/\s*(\d+|\?)/);
+    if (m) {
+      if (m[2] === "?") return false;
+      return m[1] === m[2];
+    }
+  }
+
+  const statusDd = doc.querySelector(
+    "dl.stats dd.status, dl.stats .status, .stats dd.status, .stats .status",
+  );
+  const status = textContent(statusDd);
+  if (/^completed$/i.test(status)) return true;
+  return undefined;
 }
 
 function parseSeries(doc: Document): { seriesName?: string; seriesIndex?: string } {

@@ -32,10 +32,7 @@ function field(
   return { id, label, type, displayOrder: id, archivedAt: null, enabledLibraryIds: [libraryId] };
 }
 
-const fields: CustomMetadataFieldSummary[] = [
-  field(10, LINK_FIELD_LABEL, "url"),
-  field(11, "Fandoms", "text"),
-];
+const fields: CustomMetadataFieldSummary[] = [field(10, LINK_FIELD_LABEL, "url")];
 
 const allFields: CustomMetadataFieldSummary[] = [
   ...fields,
@@ -44,47 +41,50 @@ const allFields: CustomMetadataFieldSummary[] = [
   field(14, "Relationships", "text"),
   field(15, "Characters", "text"),
   field(16, "Categories", "text"),
-  field(17, "Additional Tags", "text"),
   field(18, "Complete", "boolean"),
 ];
 
 describe("mapWorkToMetadata", () => {
-  it("maps core fields and Link custom metadata", () => {
+  it("maps fandoms to genres and freeform to built-in tags", () => {
     const { dto, warnings, linkFieldId } = mapWorkToMetadata(work, 1, fields);
     expect(dto.title).toBe("T");
     expect(dto.authors).toEqual(["A"]);
     expect(dto.description).toBe("S");
     expect(dto.tags).toEqual(["fluff"]);
+    expect(dto.genres).toEqual(["Fandom X"]);
     expect(dto.publishedDate).toBe("2020-01-15");
     expect(linkFieldId).toBe(10);
-    expect(dto.customMetadata).toEqual(
-      expect.arrayContaining([
-        { fieldId: 10, value: work.sourceUrl },
-        { fieldId: 11, value: "Fandom X" },
-      ]),
-    );
+    expect(dto.customMetadata).toEqual([{ fieldId: 10, value: work.sourceUrl }]);
     expect(warnings.some((w) => w.includes("Warnings"))).toBe(true);
     expect(warnings.some((w) => w.includes("Rating"))).toBe(true);
-    expect(warnings.some((w) => w.includes("Relationships"))).toBe(true);
     expect(warnings.some((w) => w.includes("Complete"))).toBe(true);
-    expect(warnings.some((w) => /fandom:/i.test(w))).toBe(false);
+    expect(warnings.some((w) => /Fandoms|Additional Tags/i.test(w))).toBe(false);
   });
 
-  it("maps expanded fanfic custom fields including Complete boolean", () => {
+  it("maps remaining fanfic custom fields including Complete boolean", () => {
     const { dto, warnings } = mapWorkToMetadata(work, 1, allFields);
     expect(warnings).toEqual([]);
+    expect(dto.genres).toEqual(["Fandom X"]);
+    expect(dto.tags).toEqual(["fluff"]);
     expect(dto.customMetadata).toEqual(
       expect.arrayContaining([
         { fieldId: 10, value: work.sourceUrl },
-        { fieldId: 11, value: "Fandom X" },
         { fieldId: 12, value: "Graphic Depictions Of Violence" },
         { fieldId: 13, value: "Mature" },
         { fieldId: 14, value: "A/B" },
         { fieldId: 15, value: "A, B" },
         { fieldId: 16, value: "M/M" },
-        { fieldId: 17, value: "fluff" },
         { fieldId: 18, value: true },
       ]),
+    );
+    expect(dto.customMetadata?.some((c) => c.value === "Fandom X")).toBe(false);
+    expect(dto.customMetadata?.some((c) => c.value === "fluff")).toBe(false);
+  });
+
+  it("writes Complete false for WIPs", () => {
+    const { dto } = mapWorkToMetadata({ ...work, complete: false }, 1, allFields);
+    expect(dto.customMetadata).toEqual(
+      expect.arrayContaining([{ fieldId: 18, value: false }]),
     );
   });
 
@@ -92,6 +92,7 @@ describe("mapWorkToMetadata", () => {
     const { warnings, dto } = mapWorkToMetadata(work, 1, []);
     expect(warnings[0]).toContain(LINK_FIELD_LABEL);
     expect(dto.customMetadata).toBeUndefined();
+    expect(dto.genres).toEqual(["Fandom X"]);
   });
 
   it("emits seriesIndex only as a short numeric string", () => {
