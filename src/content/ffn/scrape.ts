@@ -12,10 +12,17 @@ import {
   mergeFfnChapterOptions,
   parseFfnSelectOptions,
 } from "./chapters";
+import {
+  FFN_CHAPTER_GAP_MS,
+  FFN_CHAPTER_RETRIES,
+  FfnFetchError,
+  ffnIncompleteExportMessage,
+  ffnRetryBackoffMs,
+  ffnRetryLimit,
+  isFfnRateLimited,
+  parseRetryAfterMs,
+} from "./fetch-polite";
 import { parseFfnMetaLine } from "./meta";
-
-const CHAPTER_FETCH_RETRIES = 3;
-const CHAPTER_FETCH_GAP_MS = 400;
 
 function storyIdFromLocation(): string {
   const m = location.pathname.match(/\/s\/(\d+)/);
@@ -157,36 +164,52 @@ async function fetchChapterDocument(url: string): Promise<Document> {
   const res = await fetch(url, { credentials: "include" });
   const html = await res.text();
   if (!res.ok) {
-    throw new Error(`Failed to fetch (${res.status}): ${url}`);
+    throw new FfnFetchError(`Failed to fetch (${res.status}): ${url}`, {
+      status: res.status,
+      retryAfterMs: parseRetryAfterMs(res.headers.get("Retry-After")),
+    });
   }
   if (isFfnMissingChapterPage(html)) {
-    throw new Error("chapter not found");
+    throw new FfnFetchError("chapter not found", { status: 404 });
   }
   return new DOMParser().parseFromString(html, "text/html");
 }
 
 type ChapterFetchResult = { doc: Document; html: string };
 
-/** Fetch a chapter with retries; empty storytext counts as failure and is retried. */
+/**
+ * Serialized chapter fetch with polite retries.
+ * Empty storytext counts as failure. 429 uses longer backoff + Retry-After.
+ */
 async function fetchChapterWithRetry(
   url: string,
-  retries = CHAPTER_FETCH_RETRIES,
+  onWait?: (detail: string) => void,
 ): Promise<ChapterFetchResult> {
   let lastError: Error | undefined;
-  for (let attempt = 1; attempt <= retries; attempt++) {
+  let attempts = FFN_CHAPTER_RETRIES;
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const doc = await fetchChapterDocument(url);
       const html = storyBodyHtml(doc);
       if (!html.trim()) {
-        throw new Error("empty chapter HTML");
+        throw new FfnFetchError("empty chapter HTML");
       }
       return { doc, html };
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      // Retry including "chapter not found" — FFN under load sometimes serves that
-      // for valid mid-list chapters; true EOF still fails after retries.
-      if (attempt < retries) {
-        await sleep(CHAPTER_FETCH_GAP_MS * attempt);
+      const status = err instanceof FfnFetchError ? err.status : undefined;
+      const retryAfterMs = err instanceof FfnFetchError ? err.retryAfterMs : undefined;
+      // Expand budget once we see a 429 so mid-list rate limits can recover.
+      attempts = Math.max(attempts, ffnRetryLimit(status));
+      if (attempt < attempts) {
+        const waitMs = ffnRetryBackoffMs(attempt, { status, retryAfterMs });
+        if (status === 429) {
+          onWait?.(
+            `Rate-limited by FanFiction.net — waiting ${Math.ceil(waitMs / 1000)}s before retry…`,
+          );
+        }
+        await sleep(waitMs);
       }
     }
   }
@@ -203,14 +226,18 @@ async function refreshChapterListFromLaterPages(
   chapters: WorkChapter[],
   metaChapters: number | undefined,
   bodyCache: Map<number, string>,
+  onProgress?: ScrapeProgressFn,
 ): Promise<WorkChapter[]> {
   let list = chapters;
   const makeUrl = (n: number) => canonicalStoryUrl(storyId, n);
 
   if (list.length > 1) {
     try {
+      await sleep(FFN_CHAPTER_GAP_MS);
       const last = list[list.length - 1];
-      const { doc, html } = await fetchChapterWithRetry(last.url);
+      const { doc, html } = await fetchChapterWithRetry(last.url, (detail) =>
+        onProgress?.(detail, 2),
+      );
       bodyCache.set(last.index, html);
       list = mergeFfnChapterOptions(list, optionMapFromDoc(doc), makeUrl);
     } catch {
@@ -225,7 +252,10 @@ async function refreshChapterListFromLaterPages(
     for (let probe = 0; probe < 5; probe++) {
       const nextNum = Math.max(0, ...list.map((c) => c.index)) + 1;
       try {
-        const { doc, html } = await fetchChapterWithRetry(makeUrl(nextNum), 2);
+        await sleep(FFN_CHAPTER_GAP_MS);
+        const { doc, html } = await fetchChapterWithRetry(makeUrl(nextNum), (detail) =>
+          onProgress?.(detail, 2),
+        );
         bodyCache.set(nextNum, html);
         list = mergeFfnChapterOptions(list, optionMapFromDoc(doc), makeUrl);
         if (!list.some((c) => c.index === nextNum)) {
@@ -263,6 +293,7 @@ export async function scrapeWorkWithChapters(
   const storyId = snapshot.externalId;
   const metaChapters = metaChaptersFromPage();
   const bodyCache = new Map<number, string>();
+  let sawRateLimit = false;
 
   onProgress?.("Resolving full chapter list…", 2);
   snapshot.chapters = await refreshChapterListFromLaterPages(
@@ -270,6 +301,7 @@ export async function scrapeWorkWithChapters(
     snapshot.chapters,
     metaChapters,
     bodyCache,
+    onProgress,
   );
 
   const expected = Math.max(metaChapters || 0, snapshot.chapters.length);
@@ -297,6 +329,7 @@ export async function scrapeWorkWithChapters(
         // Prefer bare /s/id/n/ URLs (more reliable than titled slugs on FFN)
         const { doc, html: fetched } = await fetchChapterWithRetry(
           canonicalStoryUrl(storyId, ch.index),
+          (detail) => onProgress?.(detail, percent),
         );
         html = fetched;
         pending = mergeFfnChapterOptions(pending, optionMapFromDoc(doc), (n) =>
@@ -306,11 +339,12 @@ export async function scrapeWorkWithChapters(
         if (refreshed) ch.title = refreshed.title;
       }
       if (!html.trim()) {
-        throw new Error("empty chapter HTML");
+        throw new FfnFetchError("empty chapter HTML");
       }
       const latestTitle = pending.find((c) => c.index === ch.index)?.title || ch.title;
       filled.push({ ...ch, title: latestTitle, html });
     } catch (err) {
+      if (isFfnRateLimited(err)) sawRateLimit = true;
       const msg = err instanceof Error ? err.message : String(err);
       if (/chapter not found/i.test(msg)) {
         // Past the true end (e.g. over-probe). Stop only if we already have a contiguous prefix.
@@ -326,14 +360,17 @@ export async function scrapeWorkWithChapters(
       }
     }
     i += 1;
-    if (i < pending.length) await sleep(CHAPTER_FETCH_GAP_MS);
+    // Always serialize with a polite gap between chapter attempts.
+    if (i < pending.length) await sleep(FFN_CHAPTER_GAP_MS);
   }
 
   filled.sort((a, b) => a.index - b.index);
 
   if (!filled.length) {
     throw new Error(
-      "Could not load any FanFiction.net chapter text. Try refreshing the story page.",
+      sawRateLimit
+        ? "FanFiction.net rate-limited every chapter request (HTTP 429). Wait 1–2 minutes, refresh the story page, then try Send again."
+        : "Could not load any FanFiction.net chapter text. Wait a moment, refresh the story page, then try Send again.",
     );
   }
 
@@ -353,12 +390,17 @@ export async function scrapeWorkWithChapters(
       Math.round(((filled.length + 1) / finalExpected) * 100),
     );
     try {
-      await sleep(CHAPTER_FETCH_GAP_MS * 2);
-      const { doc, html } = await fetchChapterWithRetry(canonicalStoryUrl(storyId, num));
+      // Extra cool-down before gap refill — especially after 429s.
+      await sleep(sawRateLimit ? FFN_CHAPTER_GAP_MS * 3 : FFN_CHAPTER_GAP_MS * 2);
+      const { doc, html } = await fetchChapterWithRetry(
+        canonicalStoryUrl(storyId, num),
+        (detail) => onProgress?.(detail, Math.round(((filled.length + 1) / finalExpected) * 100)),
+      );
       const title = optionMapFromDoc(doc).get(num) || ch.title;
       filled.push({ ...ch, title, html });
       have.add(num);
     } catch (err) {
+      if (isFfnRateLimited(err)) sawRateLimit = true;
       const msg = err instanceof Error ? err.message : String(err);
       warnings.push(`Chapter ${num} retry failed: ${msg}`);
     }
@@ -366,11 +408,11 @@ export async function scrapeWorkWithChapters(
   filled.sort((a, b) => a.index - b.index);
 
   if (!ffnChapterCoverageComplete(filled, finalExpected)) {
-    const got = filled.map((c) => c.index).join(", ");
     throw new Error(
-      `FanFiction.net export incomplete: loaded ${filled.length} of ${finalExpected} chapters` +
-        ` (got indexes ${got}). Wait a moment, refresh the story page, and try Send again.` +
-        (warnings.length ? ` Details: ${warnings.join(" ")}` : ""),
+      ffnIncompleteExportMessage(filled.length, finalExpected, {
+        rateLimited: sawRateLimit,
+        indexes: filled.map((c) => c.index).join(", "),
+      }),
     );
   }
 
