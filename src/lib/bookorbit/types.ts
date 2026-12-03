@@ -126,6 +126,8 @@ export interface UpdateBookMetadataDto {
   publishedDate?: string | null;
   publishedYear?: number | null;
   customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;
+  /** BookOrbit enables fanfic Watch after Send when a Link URL is present. */
+  enableFanficWatch?: boolean;
 }
 
 export const REQUIRED_UPLOAD_PERMISSION = "library_upload";

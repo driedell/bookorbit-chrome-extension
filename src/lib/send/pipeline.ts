@@ -268,7 +268,11 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   onProgress?.("metadata", "Applying metadata…", 85);
   let metadataFailed = false;
   try {
-    await client.patchMetadata(bookId, mapped.dto);
+    await client.patchMetadata(bookId, {
+      ...mapped.dto,
+      // Create/overwrite Send watches by default when Link is present; Pull omits this flag.
+      enableFanficWatch: true,
+    });
   } catch (err) {
     metadataFailed = true;
     const msg = err instanceof Error ? err.message : String(err);
