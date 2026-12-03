@@ -25,6 +25,7 @@ const work: WorkSnapshot = {
   categories: ["M/M"],
   rating: "Mature",
   complete: true,
+  wordCount: 12345,
   publishedAt: "2020-01-15",
   updatedAt: "2024-06-01",
   chapters: [],
@@ -49,6 +50,7 @@ const allFields: CustomMetadataFieldSummary[] = [
   field(15, "Characters", "text"),
   field(16, "Categories", "text"),
   field(18, "Complete", "boolean"),
+  field(19, "Word Count", "number"),
 ];
 
 describe("mapWorkToMetadata", () => {
@@ -66,10 +68,11 @@ describe("mapWorkToMetadata", () => {
     expect(warnings.some((w) => w.includes("Warnings"))).toBe(true);
     expect(warnings.some((w) => w.includes("Rating"))).toBe(true);
     expect(warnings.some((w) => w.includes("Complete"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Word Count"))).toBe(true);
     expect(warnings.some((w) => /Fandoms|Additional Tags/i.test(w))).toBe(false);
   });
 
-  it("maps remaining fanfic custom fields including Complete boolean", () => {
+  it("maps remaining fanfic custom fields including Complete boolean and Word Count number", () => {
     const { dto, warnings } = mapWorkToMetadata(work, 1, allFields);
     expect(warnings).toEqual([]);
     expect(dto.genres).toEqual(["Fandom X"]);
@@ -83,10 +86,13 @@ describe("mapWorkToMetadata", () => {
         { fieldId: 15, value: "A, B" },
         { fieldId: 16, value: "M/M" },
         { fieldId: 18, value: true },
+        { fieldId: 19, value: 12345 },
       ]),
     );
     expect(dto.customMetadata?.some((c) => c.value === "Fandom X")).toBe(false);
     expect(dto.customMetadata?.some((c) => c.value === "fluff")).toBe(false);
+    const wordEntry = dto.customMetadata?.find((c) => c.fieldId === 19);
+    expect(typeof wordEntry?.value).toBe("number");
   });
 
   it("writes Complete false for WIPs", () => {
@@ -94,6 +100,13 @@ describe("mapWorkToMetadata", () => {
     expect(dto.customMetadata).toEqual(
       expect.arrayContaining([{ fieldId: 18, value: false }]),
     );
+  });
+
+  it("omits Word Count when missing or non-positive", () => {
+    const { dto } = mapWorkToMetadata({ ...work, wordCount: undefined }, 1, allFields);
+    expect(dto.customMetadata?.some((c) => c.fieldId === 19)).toBe(false);
+    const zero = mapWorkToMetadata({ ...work, wordCount: 0 }, 1, allFields);
+    expect(zero.dto.customMetadata?.some((c) => c.fieldId === 19)).toBe(false);
   });
 
   it("warns when Link field is missing", () => {

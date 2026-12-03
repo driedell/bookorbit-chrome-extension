@@ -232,6 +232,32 @@ export function mapWorkToMetadata(
     }
   }
 
+  if (typeof work.wordCount === "number" && Number.isFinite(work.wordCount) && work.wordCount > 0) {
+    const wordCountField = findField(fields, libraryId, {
+      labels: ["Word Count", "Words"],
+      type: "number",
+    });
+    if (wordCountField) {
+      // BookOrbit number custom fields require a JSON number (not a string).
+      customMetadata.push({ fieldId: wordCountField.id, value: Math.round(work.wordCount) });
+    } else {
+      const wrongType = fields.find(
+        (f) =>
+          !f.archivedAt &&
+          f.enabledLibraryIds.includes(libraryId) &&
+          ["word count", "words"].includes(f.label.toLowerCase()) &&
+          f.type !== "number",
+      );
+      if (wrongType) {
+        warnings.push(
+          `Word Count field “${wrongType.label}” is type ${wrongType.type}, not number; word count was not written.`,
+        );
+      } else {
+        warnings.push("Word Count custom field not found; word count was not written.");
+      }
+    }
+  }
+
   const seriesIndex = sanitizeSeriesIndex(work.seriesIndex);
   if (work.seriesIndex != null && work.seriesIndex !== "" && seriesIndex == null) {
     warnings.push(`Omitted seriesIndex "${String(work.seriesIndex)}" (must be a numeric label like "1" or "1.5").`);

@@ -21,6 +21,7 @@ export const DESIRED_FANFIC_FIELDS: DesiredFanficField[] = [
   { label: "Characters", type: "text" },
   { label: "Categories", type: "text" },
   { label: "Complete", type: "boolean" },
+  { label: "Word Count", type: "number" },
 ];
 
 export interface EnsureFanficFieldsResult {

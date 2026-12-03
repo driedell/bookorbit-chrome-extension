@@ -25,6 +25,8 @@ interface WattpadPart {
   url?: string;
   createDate?: string;
   modifyDate?: string;
+  /** Story-part word count when requested via fields=…wordCount. */
+  wordCount?: number;
   text_url?: WattpadTextUrlField;
 }
 
@@ -43,6 +45,25 @@ interface WattpadStoryApi {
   user?: { name?: string; username?: string };
   parts?: WattpadPart[];
   numParts?: number;
+  /** Story-level word count when requested via fields=length. */
+  length?: number;
+}
+
+/** Prefer story.length; else sum part wordCounts when present and positive. */
+export function wattpadWordCount(story: WattpadStoryApi): number | undefined {
+  if (typeof story.length === "number" && Number.isFinite(story.length) && story.length > 0) {
+    return Math.round(story.length);
+  }
+  const parts = story.parts || [];
+  let sum = 0;
+  let any = false;
+  for (const p of parts) {
+    if (typeof p.wordCount === "number" && Number.isFinite(p.wordCount) && p.wordCount > 0) {
+      sum += Math.round(p.wordCount);
+      any = true;
+    }
+  }
+  return any && sum > 0 ? sum : undefined;
 }
 
 /** Prefer the newest part create/modify date; fall back to story modify/create. */
@@ -132,8 +153,9 @@ async function fetchStoryApi(storyId: string): Promise<WattpadStoryApi> {
     "tags",
     "user(name,username)",
     "numParts",
+    "length",
     // text_url is an object { text: "https://…/apiv2/?m=storytext&id=…&page=" }
-    "parts(id,title,url,createDate,modifyDate,text_url(text))",
+    "parts(id,title,url,createDate,modifyDate,wordCount,text_url(text))",
   ].join(",");
   return fetchJson<WattpadStoryApi>(
     `https://www.wattpad.com/api/v3/stories/${storyId}?fields=${encodeURIComponent(fields)}`,
@@ -419,6 +441,7 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
       complete: story.completed,
       publishedAt: story.createDate || undefined,
       updatedAt: wattpadLatestChapterDate(story),
+      wordCount: wattpadWordCount(story),
       coverUrl: story.cover,
       chapters,
     });
