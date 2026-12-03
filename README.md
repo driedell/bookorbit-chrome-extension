@@ -4,29 +4,29 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 
 ## Features
 
-- Options: BookOrbit base URL (default `http://localhost:3000`) + pasted API key
+- Dark UI (popup + Options) matching BookOrbit’s teal accent
+- Options: base URL, API key guidance, default **library/folder**, Ensure fanfic fields
 - Validates the key with `GET /api/v1/auth/me`
-- Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML)
+- Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)
 - Uploads via library multipart or chunked upload
-- PATCHes metadata, including the canonical work/chapter-1 URL into a custom **Link** field named **Link** (normalized even if you open a later chapter)
-- If a book in the target library already has that Link URL, **overwrites** it (replace EPUB) instead of duplicating
-- Popup success shows `bookId` only (no new tab)
-- Wattpad login walls / rate limits soft-fail with clear popup warnings (partial chapter sets when possible)
+- PATCHes metadata, including the canonical work URL into a custom **Link** field
+- If a book in the target library already has that Link URL, **overwrites** it instead of duplicating
+- Auto-creates/enables **Link**, **Fandoms**, **Warnings**, **Rating** when the key has `manage_libraries`
+- Popup uses Options destination defaults; success shows `bookId` only
+- Wattpad login walls / rate limits soft-fail with clear popup warnings
 
 ## Prerequisites
 
 1. A running BookOrbit instance you can reach from Chrome (e.g. `http://localhost:3000`).
-2. A **write** API key with:
-   - `library_upload`
-   - `library_edit_metadata`
-   - `library_delete_books` (required to **overwrite** an existing book that already has the same Link URL)
-3. On the target library, a custom metadata field:
-   - Type: **Link** (`url`)
-   - Display name: **Link**
-   - Enabled for that library
+2. A **write** API key (BookOrbit → Create API key) with:
+   - **Upload books** (`library_upload`)
+   - **Edit metadata** (`library_edit_metadata`)
+   - **Delete books** (`library_delete_books`) — required to overwrite by Link
+   - **Manage libraries** (`manage_libraries`) — optional; enables auto-create of fanfic custom fields
+3. Prefer scoping the key to your fanfic library (e.g. FanFics).
 
-Optional custom **text** fields (same library): `Fandoms`, `Warnings`, `Rating`. If missing, those values are skipped (not written as prefixed tags).
+Custom fields **Link** (url), **Fandoms** / **Warnings** / **Rating** (text) are created or enabled on Send when Manage libraries is present; otherwise create them in BookOrbit.
 
 ## Develop / build
 
@@ -50,9 +50,9 @@ npm run typecheck
 3. **Load unpacked** → select this repo’s `dist` folder
 4. Open the extension **Options**
 5. Set base URL (default `http://localhost:3000`) and paste your `bok_…` key
-6. Click **Test connection** (grant host permission when prompted)
-7. Open a supported work page (see below)
-8. Click the extension icon → pick library/folder → **Send to BookOrbit**
+6. Click **Test connection**, choose default library/folder, optionally **Ensure fanfic fields**
+7. Open a supported work (or AO3 series) page
+8. Click the extension icon → **Send to BookOrbit** (uses Options destination)
 9. Success shows `bookId: <n>` — open that book in BookOrbit yourself
 
 ## Supported sites

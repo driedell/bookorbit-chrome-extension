@@ -19,9 +19,8 @@ const authorsEl = document.getElementById("work-authors")!;
 const metaEl = document.getElementById("work-meta")!;
 const summaryEl = document.getElementById("work-summary")!;
 const scrapeWarningsEl = document.getElementById("scrape-warnings")!;
-const targetsEl = document.getElementById("targets")!;
-const libraryEl = document.getElementById("library") as HTMLSelectElement;
-const folderEl = document.getElementById("folder") as HTMLSelectElement;
+const destinationEl = document.getElementById("destination")!;
+const destinationText = document.getElementById("destination-text")!;
 const sendBtn = document.getElementById("send") as HTMLButtonElement;
 const progressEl = document.getElementById("progress")!;
 const barFill = document.getElementById("bar-fill")!;
@@ -32,12 +31,14 @@ const metaWarningsEl = document.getElementById("meta-warnings")!;
 const errorEl = document.getElementById("error")!;
 const errorText = document.getElementById("error-text")!;
 const openOptions = document.getElementById("open-options")!;
+const openOptionsDest = document.getElementById("open-options-dest")!;
 
 let snapshot: WorkSnapshot | null = null;
 let seriesSnapshot: SeriesSnapshot | null = null;
 let pageKind: "work" | "series" = "work";
-let libraries: UploadCapabilitiesLibrary[] = [];
 let siteLabel = "supported site";
+let libraryId: number | null = null;
+let folderId: number | null = null;
 
 function show(el: Element) {
   el.classList.remove("hidden");
@@ -57,6 +58,11 @@ function clearError() {
   errorText.textContent = "";
 }
 
+function openOptionsPage(e: Event) {
+  e.preventDefault();
+  void chrome.runtime.openOptionsPage();
+}
+
 async function getActiveTab(): Promise<chrome.tabs.Tab> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active tab");
@@ -73,38 +79,6 @@ async function sendToContent<T extends ContentResponse>(
     throw new Error(
       `Content script not reachable on this ${siteLabel} tab. Refresh the page and open the popup again.`,
     );
-  }
-}
-
-function renderLibraries(settingsLibraryId?: number, settingsFolderId?: number | null) {
-  libraryEl.innerHTML = "";
-  for (const lib of libraries) {
-    const opt = document.createElement("option");
-    opt.value = String(lib.id);
-    opt.textContent = lib.name;
-    libraryEl.appendChild(opt);
-  }
-  if (settingsLibraryId && libraries.some((l) => l.id === settingsLibraryId)) {
-    libraryEl.value = String(settingsLibraryId);
-  }
-  renderFolders(settingsFolderId);
-}
-
-function renderFolders(preferredFolderId?: number | null) {
-  const lib = libraries.find((l) => l.id === Number(libraryEl.value));
-  folderEl.innerHTML = "";
-  const none = document.createElement("option");
-  none.value = "";
-  none.textContent = lib?.folders.length ? "Default / none" : "No folders";
-  folderEl.appendChild(none);
-  for (const folder of lib?.folders ?? []) {
-    const opt = document.createElement("option");
-    opt.value = String(folder.id);
-    opt.textContent = folder.name;
-    folderEl.appendChild(opt);
-  }
-  if (preferredFolderId != null && lib?.folders.some((f) => f.id === preferredFolderId)) {
-    folderEl.value = String(preferredFolderId);
   }
 }
 
@@ -141,8 +115,7 @@ function renderSeriesPreview(series: SeriesSnapshot) {
     .map((w) => `${w.seriesIndex}. ${w.title}`)
     .slice(0, 8)
     .join(" · ");
-  const more =
-    series.works.length > 8 ? ` · +${series.works.length - 8} more` : "";
+  const more = series.works.length > 8 ? ` · +${series.works.length - 8} more` : "";
   summaryEl.textContent =
     (series.summary ? series.summary + "\n\n" : "") + workLines + more || "No summary.";
   if (series.scrapeWarnings?.length) {
@@ -156,10 +129,18 @@ function renderSeriesPreview(series: SeriesSnapshot) {
   sendBtn.textContent = `Send ${series.works.length} works to BookOrbit`;
 }
 
-async function loadCapabilities() {
+function renderDestination(lib: UploadCapabilitiesLibrary, folderName: string | null) {
+  destinationText.textContent = folderName ? `${lib.name} / ${folderName}` : lib.name;
+  show(destinationEl);
+}
+
+async function resolveDestination() {
   const settings = await loadSettings();
   if (!settings.apiKey.trim()) {
     throw new Error("Configure your BookOrbit API key in Options first.");
+  }
+  if (settings.lastLibraryId == null) {
+    throw new Error("Choose a default library in Options before sending.");
   }
   await ensureHostPermission(settings.baseUrl);
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
@@ -168,25 +149,28 @@ async function loadCapabilities() {
     throw new Error(`API key missing permissions: ${missing.join(", ")}`);
   }
   const caps = await client.getUploadCapabilities();
-  if (!caps.canUploadToLibrary || !caps.libraries.length) {
-    throw new Error("No writable libraries available for this API key.");
-  }
-  libraries = caps.libraries.filter(
+  const libraries = caps.libraries.filter(
     (l) => !l.allowedFormats.length || l.allowedFormats.map((f) => f.toLowerCase()).includes("epub"),
   );
-  if (!libraries.length) {
-    throw new Error("No libraries allow EPUB uploads.");
+  const lib = libraries.find((l) => l.id === settings.lastLibraryId);
+  if (!lib) {
+    throw new Error(
+      "Saved library is missing or not writable with this key. Pick a library again in Options.",
+    );
   }
-  renderLibraries(settings.lastLibraryId, settings.lastFolderId);
-  show(targetsEl);
+  libraryId = lib.id;
+  folderId = settings.lastFolderId ?? null;
+  const folderName =
+    folderId != null ? lib.folders.find((f) => f.id === folderId)?.name ?? null : null;
+  if (folderId != null && !folderName) {
+    folderId = null;
+  }
+  renderDestination(lib, folderName);
 }
 
 async function init() {
-  openOptions.addEventListener("click", (e) => {
-    e.preventDefault();
-    void chrome.runtime.openOptionsPage();
-  });
-  libraryEl.addEventListener("change", () => renderFolders());
+  openOptions.addEventListener("click", openOptionsPage);
+  openOptionsDest.addEventListener("click", openOptionsPage);
 
   try {
     const tab = await getActiveTab();
@@ -223,8 +207,8 @@ async function init() {
       renderPreview(snapshot);
     }
 
-    statusEl.textContent = "Loading BookOrbit libraries…";
-    await loadCapabilities();
+    statusEl.textContent = "Loading destination…";
+    await resolveDestination();
     const warnings =
       pageKind === "series" ? seriesSnapshot?.scrapeWarnings : snapshot?.scrapeWarnings;
     statusEl.textContent = warnings?.length
@@ -244,6 +228,10 @@ sendBtn.addEventListener("click", () => {
     clearError();
     hide(successEl);
     if (pageKind === "series" ? !seriesSnapshot : !snapshot) return;
+    if (libraryId == null) {
+      setError("Choose a default library in Options before sending.");
+      return;
+    }
 
     sendBtn.disabled = true;
     show(progressEl);
@@ -255,7 +243,6 @@ sendBtn.addEventListener("click", () => {
       if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
       progressText.textContent = message.detail || "Fetching…";
       if (typeof message.percent === "number") {
-        // Scrape occupies first half of the bar.
         barFill.style.width = `${Math.round(Math.min(100, Math.max(0, message.percent)) * 0.5)}%`;
       }
     };
@@ -263,9 +250,8 @@ sendBtn.addEventListener("click", () => {
 
     try {
       const tab = await getActiveTab();
-      const libraryId = Number(libraryEl.value);
-      const folderRaw = folderEl.value;
-      const folderId = folderRaw ? Number(folderRaw) : null;
+      const destLibraryId = libraryId;
+      const destFolderId = folderId;
 
       if (pageKind === "series") {
         const fullRes = await sendToContent<ContentResponse>(tab.id!, {
@@ -285,8 +271,6 @@ sendBtn.addEventListener("click", () => {
         let anyOverwrite = false;
 
         for (let i = 0; i < works.length; i++) {
-          // Re-stamp from series listing so every PATCH gets seriesName + seriesIndex
-          // (content-script payloads can drop fields under large multi-work responses).
           const work = applySeriesMembershipFromSnapshot(works[i], seriesSnapshot!, i);
           if (!work.seriesName || !work.seriesIndex) {
             throw new Error(
@@ -298,12 +282,11 @@ sendBtn.addEventListener("click", () => {
           barFill.style.width = `${workBase}%`;
 
           const result = await sendWorkToBookOrbit({
-            libraryId,
-            folderId,
+            libraryId: destLibraryId,
+            folderId: destFolderId,
             work,
             onProgress: (stage, detail, percent) => {
-              const label = detail || stage;
-              progressText.textContent = `Work ${i + 1}/${works.length}: ${label}`;
+              progressText.textContent = `Work ${i + 1}/${works.length}: ${detail || stage}`;
               if (typeof percent === "number") {
                 const slice = 50 / works.length;
                 barFill.style.width = `${Math.round(
@@ -348,8 +331,8 @@ sendBtn.addEventListener("click", () => {
         barFill.style.width = "50%";
 
         const result = await sendWorkToBookOrbit({
-          libraryId,
-          folderId,
+          libraryId: destLibraryId,
+          folderId: destFolderId,
           work: snapshot,
           onProgress: (stage, detail, percent) => {
             progressText.textContent = detail || stage;

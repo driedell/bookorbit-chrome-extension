@@ -2,15 +2,19 @@ import type {
   AuthMeResponse,
   BookDetail,
   BooksPage,
+  CreateCustomMetadataFieldDto,
   CreateUploadSessionRequest,
+  CustomMetadataFieldDefinition,
   CustomMetadataFieldSummary,
   UpdateBookMetadataDto,
+  UpdateCustomMetadataFieldDto,
   UploadCapabilitiesResponse,
   UploadResult,
   UploadSessionResponse,
   UploadTarget,
 } from "./types";
 import {
+  OPTIONAL_MANAGE_LIBRARIES_PERMISSION,
   REQUIRED_DELETE_PERMISSION,
   REQUIRED_METADATA_PERMISSION,
   REQUIRED_UPLOAD_PERMISSION,
@@ -81,7 +85,12 @@ export class BookOrbitClient {
     return this.request<AuthMeResponse>("/auth/me");
   }
 
-  async validateKey(): Promise<{ me: AuthMeResponse; missing: string[]; hasDelete: boolean }> {
+  async validateKey(): Promise<{
+    me: AuthMeResponse;
+    missing: string[];
+    hasDelete: boolean;
+    hasManageLibraries: boolean;
+  }> {
     const me = await this.getMe();
     const perms = new Set(me.permissions ?? []);
     const hasAll = perms.has("*") || Boolean(me.isSuperuser);
@@ -89,7 +98,8 @@ export class BookOrbitClient {
     if (!hasAll && !perms.has(REQUIRED_UPLOAD_PERMISSION)) missing.push(REQUIRED_UPLOAD_PERMISSION);
     if (!hasAll && !perms.has(REQUIRED_METADATA_PERMISSION)) missing.push(REQUIRED_METADATA_PERMISSION);
     const hasDelete = hasAll || perms.has(REQUIRED_DELETE_PERMISSION);
-    return { me, missing, hasDelete };
+    const hasManageLibraries = hasAll || perms.has(OPTIONAL_MANAGE_LIBRARIES_PERMISSION);
+    return { me, missing, hasDelete, hasManageLibraries };
   }
 
   async getUploadCapabilities(): Promise<UploadCapabilitiesResponse> {
@@ -98,6 +108,27 @@ export class BookOrbitClient {
 
   async listActiveCustomMetadataFields(): Promise<CustomMetadataFieldSummary[]> {
     return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
+  }
+
+  async createCustomMetadataField(
+    dto: CreateCustomMetadataFieldDto,
+  ): Promise<CustomMetadataFieldDefinition> {
+    return this.request<CustomMetadataFieldDefinition>("/custom-metadata/fields", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(dto),
+    });
+  }
+
+  async updateCustomMetadataField(
+    fieldId: number,
+    dto: UpdateCustomMetadataFieldDto,
+  ): Promise<CustomMetadataFieldDefinition> {
+    return this.request<CustomMetadataFieldDefinition>(`/custom-metadata/fields/${fieldId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(dto),
+    });
   }
 
   private async queryLibrary(

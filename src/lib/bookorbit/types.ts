@@ -95,6 +95,24 @@ export interface CustomMetadataFieldSummary {
   enabledLibraryIds: number[];
 }
 
+export interface CreateCustomMetadataFieldDto {
+  label: string;
+  type: CustomMetadataFieldType;
+  displayOrder?: number;
+  enabledLibraryIds?: number[];
+}
+
+export interface UpdateCustomMetadataFieldDto {
+  label?: string;
+  displayOrder?: number;
+  enabledLibraryIds?: number[];
+}
+
+/** Full field definition returned by create/update (superset of summary). */
+export interface CustomMetadataFieldDefinition extends CustomMetadataFieldSummary {
+  key?: string;
+}
+
 export interface UpdateBookMetadataDto {
   title?: string;
   authors?: string[];
@@ -114,4 +132,6 @@ export const REQUIRED_UPLOAD_PERMISSION = "library_upload";
 export const REQUIRED_METADATA_PERMISSION = "library_edit_metadata";
 /** Needed to delete the previous EPUB when overwriting by Link URL. */
 export const REQUIRED_DELETE_PERMISSION = "library_delete_books";
+/** Needed to auto-create / enable fanfic custom metadata fields. */
+export const OPTIONAL_MANAGE_LIBRARIES_PERMISSION = "manage_libraries";
 export const UPLOAD_CHUNK_FALLBACK_BYTES = 16 * 1024 * 1024;

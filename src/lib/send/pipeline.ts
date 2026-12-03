@@ -1,4 +1,5 @@
 import { BookOrbitApiError, BookOrbitClient } from "../bookorbit/client";
+import { ensureFanficCustomFields } from "../bookorbit/fanfic-fields";
 import { LINK_FIELD_LABEL, mapWorkToMetadata } from "../bookorbit/metadata";
 import { ensureHostPermission, loadSettings, saveSettings } from "../bookorbit/settings";
 import { REQUIRED_DELETE_PERMISSION } from "../bookorbit/types";
@@ -141,11 +142,11 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
 
   onProgress?.("auth", "Validating API key…", 5);
-  const { missing, hasDelete } = await client.validateKey();
+  const { me, missing, hasDelete } = await client.validateKey();
   if (missing.length) {
     throw new Error(
       `API key is missing required permissions: ${missing.join(", ")}. ` +
-        `Create a write key with library_upload and library_edit_metadata.`,
+        `Create a write key with Upload books and Edit metadata (and Delete books for overwrite).`,
     );
   }
 
@@ -154,9 +155,33 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     throw new Error("Chapter HTML is missing. Refresh the work tab and open the popup again.");
   }
 
+  onProgress?.("fields", "Ensuring fanfic metadata fields…", 12);
+  const ensured = await ensureFanficCustomFields(
+    client,
+    libraryId,
+    me.permissions,
+    me.isSuperuser,
+  ).catch(async (err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    const fields = await client.listActiveCustomMetadataFields().catch(() => []);
+    return {
+      fields,
+      created: [] as string[],
+      enabled: [] as string[],
+      warnings: [`Could not ensure fanfic fields (${msg}).`],
+      canManageLibraries: false,
+    };
+  });
+
   onProgress?.("fields", "Loading custom metadata fields…", 15);
-  const fields = await client.listActiveCustomMetadataFields().catch(() => []);
-  const mapped = mapWorkToMetadata(work, libraryId, fields);
+  const mapped = mapWorkToMetadata(work, libraryId, ensured.fields);
+  mapped.warnings.push(...ensured.warnings);
+  if (ensured.created.length) {
+    mapped.warnings.push(`Created custom fields: ${ensured.created.join(", ")}.`);
+  }
+  if (ensured.enabled.length) {
+    mapped.warnings.push(`Enabled on library: ${ensured.enabled.join(", ")}.`);
+  }
   const linkFieldId = mapped.linkFieldId;
 
   onProgress?.("lookup", "Checking for existing book with this Link…", 25);

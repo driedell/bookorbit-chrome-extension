@@ -10,41 +10,90 @@
     <main class="page">
       <header>
         <p class="eyebrow">Send to BookOrbit</p>
-        <h1>Connection</h1>
+        <h1>Options</h1>
         <p class="lede">
-          Paste a BookOrbit write API key with <code>library_upload</code>,
-          <code>library_edit_metadata</code>, and <code>library_delete_books</code>
-          (needed to overwrite by Link). No in-extension login.
+          Connect with a BookOrbit write API key, pick your default library, and let the extension
+          keep fanfic metadata fields in sync.
         </p>
       </header>
 
-      <form id="form" class="form">
+      <section class="card guidance" aria-labelledby="key-guide-title">
+        <h2 id="key-guide-title">API key setup</h2>
+        <p>
+          In BookOrbit open <strong>Settings → API keys → Create API key</strong>. Use
+          <strong>Write access</strong> (not read-only).
+        </p>
+        <ul>
+          <li><strong>Upload books</strong> — required to send EPUBs</li>
+          <li><strong>Edit metadata</strong> — required for title, series, Link, tags</li>
+          <li><strong>Delete books</strong> — required to overwrite by Link URL</li>
+          <li>
+            <strong>Manage libraries</strong> (optional) — lets this extension auto-create Link /
+            Fandoms / Warnings / Rating custom fields
+          </li>
+        </ul>
+        <p class="tip">
+          Tip: scope the key to your fanfic library (e.g. “FanFics”) so uploads only land where you
+          intend.
+        </p>
+      </section>
+
+      <form id="form" class="form card">
+        <h2>Connection</h2>
         <label>
           BookOrbit base URL
           <input id="baseUrl" type="url" placeholder="http://localhost:3000" autocomplete="off" />
         </label>
         <label>
           API key
-          <input id="apiKey" type="password" placeholder="bok_…" autocomplete="off" spellcheck="false" />
+          <input
+            id="apiKey"
+            type="password"
+            placeholder="bok_…"
+            autocomplete="off"
+            spellcheck="false"
+          />
         </label>
+
+        <h2 class="section-title">Default destination</h2>
+        <p class="hint">The popup Send button uses these defaults (no library picker in the popup).</p>
+        <label>
+          Library
+          <select id="library" disabled>
+            <option value="">Save &amp; test connection to load libraries…</option>
+          </select>
+        </label>
+        <label>
+          Folder
+          <select id="folder" disabled>
+            <option value="">Default / none</option>
+          </select>
+        </label>
+
         <div class="row">
           <button type="submit" id="save">Save</button>
           <button type="button" id="test" class="secondary">Test connection</button>
+          <button type="button" id="ensureFields" class="secondary" disabled>
+            Ensure fanfic fields
+          </button>
         </div>
       </form>
 
       <p id="message" class="message" role="status"></p>
 
-      <section class="help">
-        <h2>Library setup for source links</h2>
+      <section class="card help">
+        <h2>Fanfic custom fields</h2>
         <p>
-          Create a custom metadata field of type <strong>Link</strong> with display name
-          <strong>Link</strong>, and enable it on libraries you upload into. The extension stores the
-          fanfic work URL there after send.
+          On Send (and via <strong>Ensure fanfic fields</strong>), the extension creates or enables
+          these on your default library when the key has <code>manage_libraries</code>:
         </p>
+        <ul>
+          <li><strong>Link</strong> (type Link/url) — canonical work URL for overwrite matching</li>
+          <li><strong>Fandoms</strong>, <strong>Warnings</strong>, <strong>Rating</strong> (text)</li>
+        </ul>
         <p>
-          Optional text fields named <strong>Fandoms</strong>, <strong>Warnings</strong>, and
-          <strong>Rating</strong> are filled when present. Prefixed tags are not used.
+          Without Manage libraries, create those fields in BookOrbit and enable them on the target
+          library. Prefixed tags are not used.
         </p>
       </section>
     </main>
