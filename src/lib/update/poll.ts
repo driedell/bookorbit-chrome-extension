@@ -1,12 +1,13 @@
 import { BookOrbitClient } from "../bookorbit/client";
 import { ensureHostPermission, loadSettings } from "../bookorbit/settings";
-import { isUpdateAvailable } from "./compare";
+import { isUpdateAvailable, toBookOrbitUpdatedAt } from "./compare";
 import { sourceFromLinkUrl } from "./light-meta";
 import { offscreenLightMeta } from "./offscreen-client";
 import { gapBeforeNextFetch, sourcePollOrder } from "./politeness";
 import {
   FANFIC_POLL_STATUS_KEY,
   type FanficPollStatus,
+  type FanficSite,
   type FanficWatch,
   type PollRunSummary,
 } from "./types";
@@ -24,11 +25,14 @@ export async function getPollStatus(): Promise<FanficPollStatus> {
   return raw && typeof raw === "object" ? (raw as FanficPollStatus) : {};
 }
 
+function watchSite(watch: FanficWatch): FanficSite {
+  if (watch.site && watch.site !== "unknown") return watch.site;
+  return sourceFromLinkUrl(watch.sourceUrl) ?? "unknown";
+}
+
 function sortWatches(items: FanficWatch[]): FanficWatch[] {
   return [...items].sort((a, b) => {
-    const sa = a.source ?? sourceFromLinkUrl(a.linkUrl) ?? undefined;
-    const sb = b.source ?? sourceFromLinkUrl(b.linkUrl) ?? undefined;
-    const ord = sourcePollOrder(sa) - sourcePollOrder(sb);
+    const ord = sourcePollOrder(watchSite(a)) - sourcePollOrder(watchSite(b));
     if (ord !== 0) return ord;
     return a.bookId - b.bookId;
   });
@@ -36,7 +40,7 @@ function sortWatches(items: FanficWatch[]): FanficWatch[] {
 
 /**
  * Light meta poll across BookOrbit watches (includeChapterHtml: false equivalent).
- * Reports update-available; never full-scrapes or pushes EPUB.
+ * Reports via report-update; never full-scrapes or pushes EPUB.
  */
 export async function runLightPoll(opts?: {
   bookId?: number;
@@ -50,8 +54,8 @@ export async function runLightPoll(opts?: {
   await ensureHostPermission(settings.baseUrl);
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
 
-  const { items, available } = await client.listFanficWatches();
-  let watches = sortWatches(items.filter((w) => w.watched !== false && w.linkUrl));
+  const { items, available } = await client.listFanficWatches({ enabled: true });
+  let watches = sortWatches(items.filter((w) => w.enabled !== false && w.sourceUrl));
   if (opts?.bookId != null) {
     watches = watches.filter((w) => w.bookId === opts.bookId);
   }
@@ -65,9 +69,9 @@ export async function runLightPoll(opts?: {
       ? watches.length
         ? undefined
         : opts?.bookId
-          ? `No watched book ${opts.bookId}.`
-          : "No watched books returned by BookOrbit."
-      : "BookOrbit fanfic watches API not available yet (404/501).",
+          ? `No enabled watch for book ${opts.bookId}.`
+          : "No enabled watches returned by BookOrbit."
+      : "BookOrbit fanfic-watches API not available yet (404/501).",
   };
 
   let first = true;
@@ -75,37 +79,26 @@ export async function runLightPoll(opts?: {
     if (!first) await gapBeforeNextFetch();
     first = false;
 
-    const checkedAt = new Date().toISOString();
     try {
-      const meta = await offscreenLightMeta(watch.linkUrl);
-      const updateAvailable = isUpdateAvailable(meta, watch.baseline);
-      await client.reportFanficCheckResult(watch.bookId, {
-        checkedAt,
-        updateAvailable,
-        remote: {
-          chapterCount: meta.chapterCount,
-          updatedAt: meta.updatedAt,
-          wordCount: meta.wordCount,
-          complete: meta.complete,
-          title: meta.title,
-        },
-        error: null,
+      const meta = await offscreenLightMeta(watch.sourceUrl);
+      const advanced = isUpdateAvailable(meta, watch);
+      const site = watchSite(watch) === "unknown" ? meta.source : watchSite(watch);
+      await client.reportFanficWatchUpdate(watch.bookId, {
+        chapterCount: meta.chapterCount,
+        updatedAt: toBookOrbitUpdatedAt(meta.updatedAt),
+        wordCount: meta.wordCount,
+        site,
+        unchanged: !advanced,
       });
       summary.checked += 1;
-      if (updateAvailable) summary.updates += 1;
+      if (advanced) summary.updates += 1;
     } catch (err) {
       summary.errors += 1;
-      const message = err instanceof Error ? err.message : String(err);
-      try {
-        await client.reportFanficCheckResult(watch.bookId, {
-          checkedAt,
-          updateAvailable: false,
-          remote: null,
-          error: message,
-        });
-      } catch {
-        // ignore secondary report failure
-      }
+      console.warn(
+        "[Send to BookOrbit] light check failed",
+        watch.bookId,
+        err instanceof Error ? err.message : err,
+      );
     }
   }
 

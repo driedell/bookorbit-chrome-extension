@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isUpdateAvailable, normalizeUpdatedAt } from "./compare";
+import { isUpdateAvailable, normalizeUpdatedAt, toBookOrbitUpdatedAt } from "./compare";
 
 describe("normalizeUpdatedAt", () => {
   it("keeps ISO dates", () => {
@@ -8,10 +8,22 @@ describe("normalizeUpdatedAt", () => {
   });
 });
 
+describe("toBookOrbitUpdatedAt", () => {
+  it("expands date-only to ISO", () => {
+    expect(toBookOrbitUpdatedAt("2026-03-02")).toBe("2026-03-02T00:00:00.000Z");
+  });
+});
+
 describe("isUpdateAvailable", () => {
   it("is false without baseline (seed only)", () => {
     expect(
       isUpdateAvailable({ chapterCount: 5, updatedAt: "2026-01-01", wordCount: 1000 }, null),
+    ).toBe(false);
+    expect(
+      isUpdateAvailable(
+        { chapterCount: 5, updatedAt: "2026-01-01", wordCount: 1000 },
+        { baselineChapterCount: null, baselineUpdatedAt: null, baselineWordCount: null },
+      ),
     ).toBe(false);
   });
 
@@ -19,7 +31,11 @@ describe("isUpdateAvailable", () => {
     expect(
       isUpdateAvailable(
         { chapterCount: 11, updatedAt: "2026-01-01", wordCount: 1000 },
-        { chapterCount: 10, updatedAt: "2026-01-01", wordCount: 1000 },
+        {
+          baselineChapterCount: 10,
+          baselineUpdatedAt: "2026-01-01T00:00:00.000Z",
+          baselineWordCount: 1000,
+        },
       ),
     ).toBe(true);
   });
@@ -28,7 +44,7 @@ describe("isUpdateAvailable", () => {
     expect(
       isUpdateAvailable(
         { chapterCount: 10, wordCount: 2000 },
-        { chapterCount: 10, wordCount: 1000 },
+        { baselineChapterCount: 10, baselineWordCount: 1000 },
       ),
     ).toBe(true);
   });
@@ -37,7 +53,7 @@ describe("isUpdateAvailable", () => {
     expect(
       isUpdateAvailable(
         { chapterCount: 10, updatedAt: "2026-03-02" },
-        { chapterCount: 10, updatedAt: "2026-02-01" },
+        { baselineChapterCount: 10, baselineUpdatedAt: "2026-02-01T00:00:00.000Z" },
       ),
     ).toBe(true);
   });
@@ -46,7 +62,11 @@ describe("isUpdateAvailable", () => {
     expect(
       isUpdateAvailable(
         { chapterCount: 10, updatedAt: "2026-02-01", wordCount: 1000 },
-        { chapterCount: 10, updatedAt: "2026-02-01", wordCount: 1000 },
+        {
+          baselineChapterCount: 10,
+          baselineUpdatedAt: "2026-02-01T00:00:00.000Z",
+          baselineWordCount: 1000,
+        },
       ),
     ).toBe(false);
   });

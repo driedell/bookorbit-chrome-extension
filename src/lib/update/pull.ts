@@ -1,19 +1,23 @@
-import { BookOrbitApiError, BookOrbitClient } from "../bookorbit/client";
+import { BookOrbitClient } from "../bookorbit/client";
 import { ensureFanficCustomFields } from "../bookorbit/fanfic-fields";
 import { mapWorkToMetadata } from "../bookorbit/metadata";
 import { ensureHostPermission, loadSettings } from "../bookorbit/settings";
 import { buildEpub } from "../epub/builder";
 import { withCanonicalSourceUrl } from "../sites/canonical-url";
 import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "../sites/types";
+import { toBookOrbitUpdatedAt } from "./compare";
 import { sourceFromLinkUrl } from "./light-meta";
 import { gapBeforeNextFetch, sourcePollOrder } from "./politeness";
+import type { FanficSite, FanficWatch } from "./types";
 
 export type PullProgressFn = (stage: string, detail?: string) => void;
 
 export interface PullResult {
   bookId: number;
-  replacedInPlace: boolean;
+  fileId?: number;
+  replacedInPlace: true;
   filename: string;
+  resume?: { chapterIndex?: number; percentage?: number };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -47,14 +51,20 @@ async function scrapeFullWorkFromTab(tabId: number): Promise<WorkSnapshot> {
   return res.snapshot;
 }
 
+function resolveSite(linkUrl: string, hinted?: FanficSite): FanficSite {
+  if (hinted && hinted !== "unknown") return hinted;
+  return sourceFromLinkUrl(linkUrl) ?? "unknown";
+}
+
 /**
- * Open (or reuse) a tab on the Link URL, full-scrape via content script, build EPUB,
- * prefer in-place replace, fall back to delete+add until BookOrbit ships in-place.
+ * Full-scrape via content script tab, build EPUB, in-place replace via
+ * POST /books/:bookId/fanfic-watch/replace. No delete+add fallback (contract).
  */
 export async function pullFanficUpdate(opts: {
   bookId: number;
   linkUrl: string;
   libraryId: number;
+  site?: FanficSite;
   onProgress?: PullProgressFn;
 }): Promise<PullResult> {
   const { bookId, linkUrl, libraryId, onProgress } = opts;
@@ -72,10 +82,8 @@ export async function pullFanficUpdate(opts: {
     throw new Error("Could not open a tab for Pull update");
   }
   const tabId = tab.id;
-  let openedByUs = true;
 
   try {
-    // Wait for load
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         chrome.tabs.onUpdated.removeListener(listener);
@@ -89,13 +97,16 @@ export async function pullFanficUpdate(opts: {
         }
       };
       chrome.tabs.onUpdated.addListener(listener);
-      chrome.tabs.get(tabId).then((t) => {
-        if (t.status === "complete") {
-          clearTimeout(timer);
-          chrome.tabs.onUpdated.removeListener(listener);
-          resolve();
-        }
-      }).catch(() => undefined);
+      chrome.tabs
+        .get(tabId)
+        .then((t) => {
+          if (t.status === "complete") {
+            clearTimeout(timer);
+            chrome.tabs.onUpdated.removeListener(listener);
+            resolve();
+          }
+        })
+        .catch(() => undefined);
     });
 
     onProgress?.("scrape", "Fetching chapters…");
@@ -109,46 +120,20 @@ export async function pullFanficUpdate(opts: {
     onProgress?.("epub", "Building EPUB…");
     const epub = await buildEpub(work);
 
-    const detail = await client.getBookDetail(bookId);
-    const epubFiles = (detail.files || []).filter((f) => {
-      const fmt = (f.format || "").toLowerCase();
-      return fmt === "epub" || fmt === "kepub";
-    });
-    const primaryFile = epubFiles[0];
-
-    let replacedInPlace = false;
-    if (primaryFile) {
-      try {
-        onProgress?.("upload", "In-place EPUB replace…");
-        await client.replaceBookEpubInPlace(
-          bookId,
-          primaryFile.id,
-          epub.blob,
-          epub.filename,
-          (d) => onProgress?.("upload", d),
-        );
-        replacedInPlace = true;
-      } catch (err) {
-        if (
-          err instanceof BookOrbitApiError &&
-          (err.status === 404 || err.status === 501 || err.status === 405)
-        ) {
-          onProgress?.("upload", "In-place API missing — falling back to delete+add…");
-          await client.replaceBookEpub(bookId, epub.blob, epub.filename, (d) =>
-            onProgress?.("upload", d),
-          );
-          replacedInPlace = false;
-        } else {
-          throw err;
-        }
-      }
-    } else {
-      onProgress?.("upload", "No existing EPUB file — attaching…");
-      await client.replaceBookEpub(bookId, epub.blob, epub.filename, (d) =>
-        onProgress?.("upload", d),
-      );
-      replacedInPlace = false;
-    }
+    const site = resolveSite(linkUrl, opts.site ?? work.source);
+    onProgress?.("upload", "In-place fanfic replace…");
+    const replaced = await client.replaceFanficWatchEpub(
+      bookId,
+      epub.blob,
+      epub.filename,
+      {
+        chapterCount: work.chapters.length,
+        wordCount: work.wordCount,
+        updatedAt: toBookOrbitUpdatedAt(work.updatedAt),
+        site,
+      },
+      (d) => onProgress?.("upload", d),
+    );
 
     onProgress?.("metadata", "Refreshing metadata…");
     try {
@@ -171,36 +156,24 @@ export async function pullFanficUpdate(opts: {
       console.warn("[Send to BookOrbit] Pull metadata patch failed", err);
     }
 
-    const after = await client.getBookDetail(bookId).catch(() => detail);
-    const fileId = (after.files || []).find((f) => (f.format || "").toLowerCase() === "epub")?.id;
-
-    await client.reportFanficPullComplete(bookId, {
-      chapterCount: work.chapters.length,
-      updatedAt: work.updatedAt,
-      wordCount: work.wordCount,
-      complete: work.complete,
-      bookFileId: fileId,
-      replacedInPlace,
-    });
-
-    onProgress?.("done", replacedInPlace ? "Pulled (in-place)" : "Pulled (delete+add fallback)");
-    return { bookId, replacedInPlace, filename: epub.filename };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await client.reportFanficPullFailed(bookId, message);
-    throw err;
+    onProgress?.("done", "Pulled (in-place replace)");
+    return {
+      bookId: replaced.bookId ?? bookId,
+      fileId: replaced.fileId,
+      replacedInPlace: true,
+      filename: epub.filename,
+      resume: replaced.resume,
+    };
   } finally {
-    if (openedByUs) {
-      try {
-        await chrome.tabs.remove(tabId);
-      } catch {
-        // tab may already be closed
-      }
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      // tab may already be closed
     }
   }
 }
 
-/** Drain BookOrbit pending-pull queue (AO3 → FFN → Wattpad order). */
+/** Drain BookOrbit pending-pull queue (GET /fanfic-watches?pendingPull=true). */
 export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
   pulls: number;
   errors: number;
@@ -212,17 +185,19 @@ export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
   }
   await ensureHostPermission(settings.baseUrl);
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
-  const { items, available } = await client.listFanficPendingPulls();
+  const { items, available } = await client.listFanficWatches({ pendingPull: true });
   if (!available || !items.length) {
     return { pulls: 0, errors: 0, available };
   }
 
-  const sorted = [...items].sort((a, b) => {
-    const sa = sourceFromLinkUrl(a.linkUrl) ?? undefined;
-    const sb = sourceFromLinkUrl(b.linkUrl) ?? undefined;
-    const o = sourcePollOrder(sa) - sourcePollOrder(sb);
-    return o !== 0 ? o : a.bookId - b.bookId;
-  });
+  const sorted = [...items]
+    .filter((w: FanficWatch) => w.sourceUrl && !w.pullUnsupported)
+    .sort((a, b) => {
+      const sa = resolveSite(a.sourceUrl, a.site);
+      const sb = resolveSite(b.sourceUrl, b.site);
+      const o = sourcePollOrder(sa) - sourcePollOrder(sb);
+      return o !== 0 ? o : a.bookId - b.bookId;
+    });
 
   let pulls = 0;
   let errors = 0;
@@ -234,8 +209,9 @@ export async function drainPendingPulls(onProgress?: PullProgressFn): Promise<{
       onProgress?.("pull", `Pulling book ${item.bookId}…`);
       await pullFanficUpdate({
         bookId: item.bookId,
-        linkUrl: item.linkUrl,
+        linkUrl: item.sourceUrl,
         libraryId: item.libraryId,
+        site: item.site,
         onProgress,
       });
       pulls += 1;

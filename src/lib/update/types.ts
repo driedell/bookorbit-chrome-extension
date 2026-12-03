@@ -2,28 +2,58 @@ import type { WorkSource } from "../sites/types";
 
 export type PollInterval = "daily" | "weekly";
 
-export interface FanficBaseline {
-  chapterCount: number;
+/** BookOrbit site enum (includes unknown). */
+export type FanficSite = WorkSource | "unknown";
+
+/** Watch row from GET /fanfic-watches (BookOrbit contract). */
+export interface FanficWatch {
+  id: number;
+  bookId: number;
+  libraryId: number;
+  enabled: boolean;
+  sourceUrl: string;
+  site: FanficSite;
+  bookTitle?: string | null;
+  organizationMode?: "book_per_file" | "book_per_folder";
+  pullUnsupported?: boolean;
+  baselineChapterCount?: number | null;
+  baselineUpdatedAt?: string | null;
+  baselineWordCount?: number | null;
+  remoteChapterCount?: number | null;
+  remoteUpdatedAt?: string | null;
+  remoteWordCount?: number | null;
+  updateAvailable?: boolean;
+  updateAvailableAt?: string | null;
+  lastCheckedAt?: string | null;
+  pullRequestedAt?: string | null;
+  lastPulledAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** Body for POST /books/:bookId/fanfic-watch/report-update */
+export interface FanficReportUpdateBody {
+  chapterCount?: number;
   updatedAt?: string;
   wordCount?: number;
-  complete?: boolean;
+  site?: FanficSite;
+  /** When true, BookOrbit must not mark update-available. */
+  unchanged?: boolean;
 }
 
-export interface FanficWatch {
-  bookId: number;
-  libraryId: number;
-  linkUrl: string;
-  source?: WorkSource;
-  watched?: boolean;
-  updateAvailable?: boolean;
-  baseline?: FanficBaseline | null;
+/** Query meta for POST /books/:bookId/fanfic-watch/replace */
+export interface FanficReplaceMeta {
+  chapterCount: number;
+  wordCount?: number;
+  updatedAt?: string;
+  site?: FanficSite;
 }
 
-export interface FanficPendingPull {
+export interface FanficReplaceResult {
   bookId: number;
-  libraryId: number;
-  linkUrl: string;
-  requestedAt?: string;
+  fileId: number;
+  watch?: FanficWatch;
+  resume?: { chapterIndex?: number; percentage?: number };
 }
 
 export interface LightMetaSnapshot {
@@ -35,30 +65,6 @@ export interface LightMetaSnapshot {
   updatedAt?: string;
   wordCount?: number;
   complete?: boolean;
-}
-
-export interface CheckResultRemote {
-  chapterCount: number;
-  updatedAt?: string;
-  wordCount?: number;
-  complete?: boolean;
-  title?: string;
-}
-
-export interface FanficCheckResultBody {
-  checkedAt: string;
-  updateAvailable: boolean;
-  remote?: CheckResultRemote | null;
-  error?: string | null;
-}
-
-export interface FanficPullCompleteBody {
-  chapterCount: number;
-  updatedAt?: string;
-  wordCount?: number;
-  complete?: boolean;
-  bookFileId?: number;
-  replacedInPlace: boolean;
 }
 
 export interface PollRunSummary {

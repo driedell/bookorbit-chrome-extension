@@ -138,8 +138,8 @@ export const UPLOAD_CHUNK_FALLBACK_BYTES = 16 * 1024 * 1024;
 
 /** Re-export update-scan DTOs used by the BookOrbit client. */
 export type {
-  FanficCheckResultBody,
-  FanficPendingPull,
-  FanficPullCompleteBody,
+  FanficReplaceMeta,
+  FanficReplaceResult,
+  FanficReportUpdateBody,
   FanficWatch,
 } from "../update/types";

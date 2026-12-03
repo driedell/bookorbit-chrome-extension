@@ -98,8 +98,10 @@ async function handleFanficMessage(
       return {
         ok: true,
         bookId: result.bookId,
+        fileId: result.fileId,
         replacedInPlace: result.replacedInPlace,
         filename: result.filename,
+        resume: result.resume,
       };
     }
     default:
