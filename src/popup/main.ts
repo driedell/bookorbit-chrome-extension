@@ -11,28 +11,34 @@ import type {
   WorkSnapshot,
 } from "../lib/sites/types";
 
-const statusEl = document.getElementById("status")!;
-const previewEl = document.getElementById("preview")!;
-const sourceEl = document.getElementById("work-source")!;
-const titleEl = document.getElementById("work-title")!;
-const authorsEl = document.getElementById("work-authors")!;
-const metaEl = document.getElementById("work-meta")!;
-const summaryEl = document.getElementById("work-summary")!;
-const scrapeWarningsEl = document.getElementById("scrape-warnings")!;
-const destinationEl = document.getElementById("destination")!;
-const destinationText = document.getElementById("destination-text")!;
-const folderEl = document.getElementById("folder") as HTMLSelectElement;
-const sendBtn = document.getElementById("send") as HTMLButtonElement;
-const progressEl = document.getElementById("progress")!;
-const barFill = document.getElementById("bar-fill")!;
-const progressText = document.getElementById("progress-text")!;
-const successEl = document.getElementById("success")!;
-const bookIdEl = document.getElementById("book-id")!;
-const metaWarningsEl = document.getElementById("meta-warnings")!;
-const errorEl = document.getElementById("error")!;
-const errorText = document.getElementById("error-text")!;
-const openOptions = document.getElementById("open-options")!;
-const openOptionsDest = document.getElementById("open-options-dest")!;
+function requireEl<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Popup UI missing #${id}. Rebuild/reload the extension.`);
+  return el as T;
+}
+
+const statusEl = requireEl<HTMLElement>("status");
+const previewEl = requireEl<HTMLElement>("preview");
+const sourceEl = requireEl<HTMLElement>("work-source");
+const titleEl = requireEl<HTMLElement>("work-title");
+const authorsEl = requireEl<HTMLElement>("work-authors");
+const metaEl = requireEl<HTMLElement>("work-meta");
+const summaryEl = requireEl<HTMLElement>("work-summary");
+const scrapeWarningsEl = requireEl<HTMLElement>("scrape-warnings");
+const destinationEl = requireEl<HTMLElement>("destination");
+const destinationText = requireEl<HTMLElement>("destination-text");
+const folderEl = requireEl<HTMLSelectElement>("folder");
+const sendBtn = requireEl<HTMLButtonElement>("send");
+const progressEl = requireEl<HTMLElement>("progress");
+const barFill = requireEl<HTMLElement>("bar-fill");
+const progressText = requireEl<HTMLElement>("progress-text");
+const successEl = requireEl<HTMLElement>("success");
+const bookIdEl = requireEl<HTMLElement>("book-id");
+const metaWarningsEl = requireEl<HTMLElement>("meta-warnings");
+const errorEl = requireEl<HTMLElement>("error");
+const errorText = requireEl<HTMLElement>("error-text");
+const openOptions = requireEl<HTMLAnchorElement>("open-options");
+const openOptionsDest = document.getElementById("open-options-dest");
 
 let snapshot: WorkSnapshot | null = null;
 let seriesSnapshot: SeriesSnapshot | null = null;
@@ -192,13 +198,13 @@ async function resolveDestination() {
 }
 
 async function init() {
-  openOptions.addEventListener("click", openOptionsPage);
-  openOptionsDest.addEventListener("click", openOptionsPage);
-  folderEl.addEventListener("change", () => {
-    void persistSelectedFolder();
-  });
-
   try {
+    openOptions.addEventListener("click", openOptionsPage);
+    openOptionsDest?.addEventListener("click", openOptionsPage);
+    folderEl.addEventListener("change", () => {
+      void persistSelectedFolder();
+    });
+
     const tab = await getActiveTab();
     const detected = detectWorkPage(tab.url);
     if (!detected) {
