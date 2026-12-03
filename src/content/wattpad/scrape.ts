@@ -1,11 +1,18 @@
 import { withCanonicalSourceUrl } from "../../lib/sites/canonical-url";
 import { fetchDocument, sleep, textContent } from "../../lib/sites/dom";
 import type { WorkChapter, WorkSnapshot } from "../../lib/sites/types";
+import {
+  normalizeWattpadPartHtml,
+  resolveWattpadTextUrl,
+  storytextUrlForPart,
+  type WattpadTextUrlField,
+} from "./text";
 
 interface WattpadPart {
   id: number;
   title: string;
   url?: string;
+  text_url?: WattpadTextUrlField;
 }
 
 interface WattpadStoryApi {
@@ -22,6 +29,8 @@ interface WattpadStoryApi {
   parts?: WattpadPart[];
   numParts?: number;
 }
+
+type FetchDiag = { step: string; detail: string };
 
 function isLoginWall(doc: Document = document): boolean {
   const bodyText = textContent(doc.body).toLowerCase();
@@ -59,6 +68,14 @@ function partIdFromPath(): string | null {
   return null;
 }
 
+function logWattpad(message: string, extra?: unknown): void {
+  if (extra !== undefined) {
+    console.info(`[Send-to-BookOrbit][wattpad] ${message}`, extra);
+  } else {
+    console.info(`[Send-to-BookOrbit][wattpad] ${message}`);
+  }
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
     credentials: "include",
@@ -89,7 +106,8 @@ async function fetchStoryApi(storyId: string): Promise<WattpadStoryApi> {
     "tags",
     "user(name,username)",
     "numParts",
-    "parts(id,title,url)",
+    // text_url is an object { text: "https://…/apiv2/?m=storytext&id=…&page=" }
+    "parts(id,title,url,text_url(text))",
   ].join(",");
   return fetchJson<WattpadStoryApi>(
     `https://www.wattpad.com/api/v3/stories/${storyId}?fields=${encodeURIComponent(fields)}`,
@@ -102,7 +120,6 @@ async function resolveStoryId(): Promise<string> {
 
   const partId = partIdFromPath();
   if (partId) {
-    // Part pages often expose group_id / story id in meta or API
     try {
       const part = await fetchJson<{ group_id?: number; groupId?: number }>(
         `https://www.wattpad.com/api/v3/story_parts/${partId}?fields=${encodeURIComponent("id,group_id")}`,
@@ -141,7 +158,6 @@ function chapterBodyFromDom(doc: Document = document): string {
     }
     return reading.innerHTML;
   }
-  // Wattpad often uses <pre data-p-id>
   const pres = Array.from(doc.querySelectorAll("pre[data-p-id], div.page pre"));
   if (pres.length) {
     return pres.map((p) => `<p>${p.textContent || ""}</p>`).join("\n");
@@ -149,43 +165,110 @@ function chapterBodyFromDom(doc: Document = document): string {
   return "";
 }
 
+async function fetchStorytextBody(url: string, diag: FetchDiag[]): Promise<string> {
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: { Accept: "text/html,application/json,*/*" },
+  });
+  diag.push({ step: "storytext", detail: `${res.status} ${url}` });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("login required");
+  }
+  if (res.status === 429) {
+    throw new Error("rate limited");
+  }
+  if (!res.ok) {
+    throw new Error(`storytext HTTP ${res.status}`);
+  }
+  const body = await res.text();
+  if (!body.trim()) {
+    diag.push({ step: "storytext", detail: "empty body" });
+    return "";
+  }
+  // Rare JSON wrapper
+  if (body.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(body) as { text?: string };
+      return normalizeWattpadPartHtml(parsed.text || "");
+    } catch {
+      return normalizeWattpadPartHtml(body);
+    }
+  }
+  return normalizeWattpadPartHtml(body);
+}
+
+/**
+ * Prefer session-authenticated apiv2 storytext (via text_url.text or constructed URL).
+ * DOM fallback is last resort — Wattpad part pages are SPA shells without chapter HTML.
+ */
 async function fetchPartHtml(part: WattpadPart): Promise<string> {
-  // Prefer text_url from API
+  const diag: FetchDiag[] = [];
+  const candidates: string[] = [];
+
+  const fromField = resolveWattpadTextUrl(part.text_url);
+  if (fromField) candidates.push(fromField);
+  candidates.push(storytextUrlForPart(part.id));
+
+  // Refresh text_url from part meta if story list lacked it
+  if (!fromField) {
+    try {
+      const meta = await fetchJson<{ text_url?: WattpadTextUrlField; text?: string }>(
+        `https://www.wattpad.com/api/v3/story_parts/${part.id}?fields=${encodeURIComponent("id,title,text_url(text)")}`,
+      );
+      diag.push({ step: "part-meta", detail: "ok" });
+      if (meta.text?.trim()) {
+        return normalizeWattpadPartHtml(meta.text);
+      }
+      const refreshed = resolveWattpadTextUrl(meta.text_url);
+      if (refreshed && !candidates.includes(refreshed)) {
+        candidates.unshift(refreshed);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      diag.push({ step: "part-meta", detail: msg });
+      if (/login/i.test(msg)) throw new Error("login required");
+      if (/rate/i.test(msg)) throw new Error("rate limited");
+    }
+  }
+
+  let lastErr: Error | null = null;
+  for (const url of candidates) {
+    try {
+      const html = await fetchStorytextBody(url, diag);
+      if (html.trim()) {
+        logWattpad(`Part ${part.id} loaded via storytext`, { bytes: html.length, url });
+        return html;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErr = err instanceof Error ? err : new Error(msg);
+      diag.push({ step: "storytext-error", detail: msg });
+      if (/login/i.test(msg)) throw new Error("login required");
+      if (/rate/i.test(msg)) throw new Error("rate limited");
+    }
+  }
+
+  // Last resort: HTML page fetch (usually empty SPA shell)
   try {
-    const meta = await fetchJson<{ text_url?: string; text?: string }>(
-      `https://www.wattpad.com/api/v3/story_parts/${part.id}?fields=${encodeURIComponent("id,title,text_url,text")}`,
-    );
-    if (meta.text && meta.text.trim()) {
-      return meta.text.includes("<") ? meta.text : `<p>${meta.text}</p>`;
-    }
-    if (meta.text_url) {
-      const res = await fetch(meta.text_url, { credentials: "include" });
-      if (res.status === 401 || res.status === 403) {
-        throw new Error("login required");
-      }
-      if (res.status === 429) {
-        throw new Error("rate limited");
-      }
-      if (!res.ok) throw new Error(`text fetch ${res.status}`);
-      const body = await res.text();
-      // text_url may return HTML fragment or plain
-      if (!body.trim()) return "";
-      if (body.trim().startsWith("{")) {
-        const parsed = JSON.parse(body) as { text?: string };
-        return parsed.text ? (parsed.text.includes("<") ? parsed.text : `<p>${parsed.text}</p>`) : "";
-      }
-      return body.includes("<") ? body : body.split(/\n+/).map((l) => `<p>${l}</p>`).join("\n");
-    }
+    const page = partUrl(part);
+    const doc = await fetchDocument(page);
+    if (isLoginWall(doc)) throw new Error("login required");
+    const html = chapterBodyFromDom(doc);
+    diag.push({
+      step: "dom-fallback",
+      detail: html.trim() ? `ok ${html.length} chars` : "empty (SPA shell?)",
+    });
+    if (html.trim()) return html;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/login/i.test(msg)) throw new Error("login required");
     if (/rate/i.test(msg)) throw new Error("rate limited");
-    // fall through to page fetch
+    diag.push({ step: "dom-fallback", detail: msg });
+    lastErr = err instanceof Error ? err : new Error(msg);
   }
 
-  const doc = await fetchDocument(partUrl(part));
-  if (isLoginWall(doc)) throw new Error("login required");
-  return chapterBodyFromDom(doc);
+  logWattpad(`Part ${part.id} failed all fetch paths`, diag);
+  throw lastErr || new Error(`empty text after ${diag.map((d) => d.step).join("→")}`);
 }
 
 function scrapeFromDomFallback(storyId: string): WorkSnapshot {
@@ -257,20 +340,20 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
   try {
     const story = await fetchStoryApi(storyId);
     const authors = [story.user?.name || story.user?.username || "Unknown"].filter(Boolean);
-    const parts = story.parts?.length
-      ? story.parts
-      : [];
+    const parts = story.parts?.length ? story.parts : [];
     const chapters: WorkChapter[] = parts.map((p, i) => ({
       index: i + 1,
       title: p.title || `Part ${i + 1}`,
       url: partUrl(p),
+      // Stash text_url on the chapter via url query is ugly; keep parallel map in scrapeWithChapters
     }));
 
     if (!chapters.length) {
       return scrapeFromDomFallback(storyId);
     }
 
-    return withCanonicalSourceUrl({
+    // Attach text_url onto chapters via a side channel on the snapshot object
+    const withTextUrls = withCanonicalSourceUrl({
       source: "wattpad",
       sourceUrl: story.url || `https://www.wattpad.com/story/${storyId}`,
       externalId: String(story.id || storyId),
@@ -286,7 +369,8 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
       coverUrl: story.cover,
       chapters,
     });
-
+    (withTextUrls as WorkSnapshot & { _wattpadParts?: WattpadPart[] })._wattpadParts = parts;
+    return withTextUrls;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/login/i.test(msg) || /rate-limited/i.test(msg)) {
@@ -300,6 +384,13 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
   const snapshot = await scrapeWorkMetadataAsync();
   const warnings = [...(snapshot.scrapeWarnings || [])];
   const filled: WorkChapter[] = [];
+  const partsById = new Map<number, WattpadPart>();
+  const cached = (snapshot as WorkSnapshot & { _wattpadParts?: WattpadPart[] })._wattpadParts;
+  if (cached) {
+    for (const p of cached) partsById.set(Number(p.id), p);
+  }
+
+  logWattpad(`Fetching ${snapshot.chapters.length} parts for story ${snapshot.externalId}`);
 
   if (isLoginWall(document) && snapshot.chapters.length > 1) {
     warnings.push(
@@ -310,7 +401,6 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
   for (let i = 0; i < snapshot.chapters.length; i++) {
     const ch = snapshot.chapters[i];
     try {
-      // If we're already on this part, prefer DOM
       const onPart = partIdFromPath();
       let html = "";
       if (onPart && ch.url.includes(`/${onPart}`)) {
@@ -324,10 +414,12 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
           warnings.push(`Part “${ch.title}”: could not parse Wattpad part id from URL.`);
           continue;
         }
+        const known = partsById.get(partId);
         html = await fetchPartHtml({
           id: partId,
           title: ch.title,
           url: ch.url,
+          text_url: known?.text_url,
         });
       }
       if (!html.trim()) {
@@ -341,20 +433,25 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
         warnings.push(`Part “${ch.title}”: login required. Log into Wattpad and retry.`);
       } else if (/rate/i.test(msg)) {
         warnings.push(`Part “${ch.title}”: rate-limited. Wait and retry.`);
-        // Stop hammering on rate limit
         warnings.push("Stopped fetching further Wattpad parts after rate limit.");
         break;
       } else {
         warnings.push(`Part “${ch.title}” failed: ${msg}`);
       }
     }
-    if (i < snapshot.chapters.length - 1) await sleep(400);
+    if (i < snapshot.chapters.length - 1) await sleep(350);
   }
 
+  delete (snapshot as WorkSnapshot & { _wattpadParts?: WattpadPart[] })._wattpadParts;
+
   if (!filled.length) {
+    const loginHint = warnings.find((w) => /login/i.test(w));
+    const detail = warnings.filter((w) => /failed|empty|parse/i.test(w)).slice(0, 3).join(" · ");
     throw new Error(
-      warnings.find((w) => /login/i.test(w)) ||
-        "Could not load any Wattpad chapter text. Log in on wattpad.com if the story is restricted, then retry.",
+      loginHint ||
+        (detail
+          ? `Could not load any Wattpad chapter text. ${detail}`
+          : "Could not load any Wattpad chapter text. Storytext API failed and the part page DOM had no body (SPA). Check the console for [wattpad] logs, stay logged in on wattpad.com, then retry."),
     );
   }
 
@@ -364,7 +461,9 @@ export async function scrapeWorkWithChapters(): Promise<WorkSnapshot> {
     );
   }
 
+  const totalParts = snapshot.chapters.length;
   snapshot.chapters = filled;
   if (warnings.length) snapshot.scrapeWarnings = warnings;
+  logWattpad(`Loaded ${filled.length}/${totalParts} parts`);
   return snapshot;
 }
