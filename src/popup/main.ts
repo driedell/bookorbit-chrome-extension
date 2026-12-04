@@ -96,7 +96,7 @@ type CheckNowResponse = {
   watchesAvailable?: boolean;
 };
 
-/** Popup status line for FANFIC_CHECK_NOW — detect-only; omit pull count. */
+/** Popup status for FANFIC_CHECK_NOW — detect-only; omit pull count. */
 function formatCheckStatusSummary(res: CheckNowResponse): string {
   const checked = res.checked ?? 0;
   const updates = res.updates ?? 0;
@@ -107,7 +107,11 @@ function formatCheckStatusSummary(res: CheckNowResponse): string {
   const errorHint =
     errors > 0 ? (errors === 1 ? ", 1 error" : `, ${errors} errors`) : "";
   const detail = res.detail ? ` ${res.detail}` : "";
-  return `Checked ${filesLabel}, ${updatesLabel}${errorHint}. Light check only — nothing will be pulled.${detail}`;
+  const summary = `Checked ${filesLabel}, ${updatesLabel}${errorHint}.${detail}`;
+  if (updates > 0) {
+    return `${summary}\nRefresh your BookOrbit library to see which books have an update available.`;
+  }
+  return summary;
 }
 
 async function handleCheckUpdatesClick() {

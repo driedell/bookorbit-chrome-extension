@@ -106,6 +106,7 @@ body {
 .status {
   margin: 0;
   font-size: 0.9rem;
+  white-space: pre-line;
 }
 
 .preview {
