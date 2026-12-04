@@ -1,3 +1,5 @@
+@import "../shared/toggle-switch.css";
+
 :root {
   color-scheme: dark;
   --bg: #0f1113;
@@ -247,8 +249,7 @@ fieldset.send-defaults .hint {
   margin: 0;
 }
 
-label.radio,
-label.check {
+label.radio {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -257,16 +258,16 @@ label.check {
   cursor: pointer;
 }
 
-label.radio input,
-label.check input {
+label.radio input {
   width: auto;
   padding: 0;
   margin: 0;
   accent-color: var(--accent);
 }
 
-label.check input:disabled {
-  cursor: not-allowed;
+fieldset.send-defaults .bo-toggle-row {
+  font-size: 0.9rem;
+  color: var(--ink);
 }
 
 .poll-status {

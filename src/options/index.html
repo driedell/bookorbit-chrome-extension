@@ -105,13 +105,19 @@
           <p class="hint">
             Applied when a Link URL is present. The popup can override these per book.
           </p>
-          <label class="check">
-            <input type="checkbox" id="defaultWatch" checked />
-            Watch for updates
+          <label class="bo-toggle-row">
+            <span class="bo-toggle">
+              <input type="checkbox" id="defaultWatch" class="bo-toggle__input" checked />
+              <span class="bo-toggle__ui" aria-hidden="true"></span>
+            </span>
+            <span class="bo-toggle__label">Watch for updates</span>
           </label>
-          <label class="check">
-            <input type="checkbox" id="defaultAutoPull" />
-            Automatically pull updates
+          <label class="bo-toggle-row">
+            <span class="bo-toggle">
+              <input type="checkbox" id="defaultAutoPull" class="bo-toggle__input" />
+              <span class="bo-toggle__ui" aria-hidden="true"></span>
+            </span>
+            <span class="bo-toggle__label">Automatically pull updates</span>
           </label>
           <p class="hint">
             Auto-pull requires Watch. When both are on, BookOrbit queues a Pull as soon as an

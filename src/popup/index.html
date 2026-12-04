@@ -48,13 +48,19 @@
           </select>
         </label>
         <div class="send-prefs" id="send-prefs">
-          <label class="check-label">
-            <input type="checkbox" id="watch-updates" checked />
-            Watch for updates
+          <label class="bo-toggle-row">
+            <span class="bo-toggle">
+              <input type="checkbox" id="watch-updates" class="bo-toggle__input" checked />
+              <span class="bo-toggle__ui" aria-hidden="true"></span>
+            </span>
+            <span class="bo-toggle__label">Watch for updates</span>
           </label>
-          <label class="check-label">
-            <input type="checkbox" id="auto-pull-updates" />
-            Automatically pull updates
+          <label class="bo-toggle-row">
+            <span class="bo-toggle">
+              <input type="checkbox" id="auto-pull-updates" class="bo-toggle__input" />
+              <span class="bo-toggle__ui" aria-hidden="true"></span>
+            </span>
+            <span class="bo-toggle__label">Automatically pull updates</span>
           </label>
         </div>
       </section>
