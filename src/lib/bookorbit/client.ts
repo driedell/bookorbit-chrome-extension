@@ -4,6 +4,7 @@ import type {
   FanficReplaceResult,
   FanficReportUpdateBody,
   FanficWatch,
+  UpsertFanficWatchBody,
 } from "../update/types";
 import type {
   AuthMeResponse,
@@ -444,6 +445,50 @@ export class BookOrbitClient {
     } catch (err) {
       if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
         return null;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * PUT /books/:bookId/fanfic-watch — create/update Watch (and optional autoPull).
+   * Returns null when endpoint missing (404/501).
+   * If `autoPull` is rejected (400 before BookOrbit ships the field), retries without it.
+   */
+  async upsertFanficWatch(
+    bookId: number,
+    body: UpsertFanficWatchBody,
+  ): Promise<FanficWatch | null> {
+    const put = (payload: UpsertFanficWatchBody) =>
+      this.request<FanficWatch>(`/books/${bookId}/fanfic-watch`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+    try {
+      return await put(body);
+    } catch (err) {
+      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+        return null;
+      }
+      if (
+        err instanceof BookOrbitApiError &&
+        err.status === 400 &&
+        body.autoPull !== undefined
+      ) {
+        const { autoPull: _omit, ...withoutAutoPull } = body;
+        try {
+          return await put(withoutAutoPull);
+        } catch (retryErr) {
+          if (
+            retryErr instanceof BookOrbitApiError &&
+            (retryErr.status === 404 || retryErr.status === 501)
+          ) {
+            return null;
+          }
+          throw retryErr;
+        }
       }
       throw err;
     }

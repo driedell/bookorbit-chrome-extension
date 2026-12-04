@@ -144,4 +144,5 @@ export type {
   FanficReplaceResult,
   FanficReportUpdateBody,
   FanficWatch,
+  UpsertFanficWatchBody,
 } from "../update/types";

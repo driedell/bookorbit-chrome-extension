@@ -11,6 +11,8 @@ export const POPUP_REQUIRED_IDS = [
   "destination",
   "destination-text",
   "folder",
+  "watch-updates",
+  "auto-pull-updates",
   "send",
   "progress",
   "bar-fill",
@@ -24,4 +26,4 @@ export const POPUP_REQUIRED_IDS = [
 ] as const;
 
 /** Optional controls — never assume present; always optional-bind. */
-export const POPUP_OPTIONAL_IDS = ["open-options-dest", "check-updates"] as const;
+export const POPUP_OPTIONAL_IDS = ["check-updates", "send-prefs"] as const;

@@ -14,6 +14,16 @@ export interface SendOptions {
   folderId?: number | null;
   work: WorkSnapshot;
   onProgress?: ProgressFn;
+  /**
+   * Enable Fanfic Watch after Send when Link is present.
+   * Defaults to Options `defaultWatchForUpdates` (true).
+   */
+  enableFanficWatch?: boolean;
+  /**
+   * Set autoPull on the watch (requires enableFanficWatch).
+   * Defaults to Options `defaultAutoPullUpdates` (false).
+   */
+  autoPull?: boolean;
 }
 
 export interface SendSuccess {
@@ -23,6 +33,10 @@ export interface SendSuccess {
   overwritten: boolean;
   /** True when EPUB landed but metadata PATCH failed. */
   metadataFailed?: boolean;
+  /** Watch preference applied on this Send (after Link + Options/popup). */
+  watchEnabled?: boolean;
+  /** autoPull preference applied (false when Watch off or API missing field). */
+  autoPull?: boolean;
 }
 
 async function resolveExistingBookId(
@@ -136,6 +150,11 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     throw new Error("No API key configured. Open Options and paste a BookOrbit write API key.");
   }
 
+  const watchEnabled =
+    options.enableFanficWatch ?? settings.defaultWatchForUpdates ?? true;
+  const autoPull =
+    watchEnabled && (options.autoPull ?? settings.defaultAutoPullUpdates ?? false);
+
   onProgress?.("permissions", "Checking host access…");
   await ensureHostPermission(settings.baseUrl);
 
@@ -183,6 +202,7 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     mapped.warnings.push(`Enabled on library: ${ensured.enabled.join(", ")}.`);
   }
   const linkFieldId = mapped.linkFieldId;
+  const hasLinkUrl = Boolean(work.sourceUrl?.trim() && linkFieldId);
 
   onProgress?.("lookup", "Checking for existing book with this Link…", 25);
   let existingBookId = await resolveExistingBookId(
@@ -267,11 +287,12 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
 
   onProgress?.("metadata", "Applying metadata…", 85);
   let metadataFailed = false;
+  const enableWatchOnSend = hasLinkUrl && watchEnabled;
   try {
     await client.patchMetadata(bookId, {
       ...mapped.dto,
-      // Create/overwrite Send watches by default when Link is present; Pull omits this flag.
-      enableFanficWatch: true,
+      // Create/enable Watch from Send when Link + Watch toggle; Pull omits this flag.
+      ...(enableWatchOnSend ? { enableFanficWatch: true } : {}),
     });
   } catch (err) {
     metadataFailed = true;
@@ -279,6 +300,46 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     mapped.warnings.push(
       `Book uploaded (bookId ${bookId}) but metadata update failed: ${msg}`,
     );
+  }
+
+  // Apply Watch / autoPull via PUT so we can disable or set autoPull after Send.
+  // Tolerates missing autoPull field until BookOrbit ships the migration.
+  if (!metadataFailed && hasLinkUrl) {
+    onProgress?.("watch", watchEnabled ? "Updating Watch preferences…" : "Updating Watch…", 92);
+    try {
+      if (watchEnabled) {
+        const upserted = await client.upsertFanficWatch(bookId, {
+          enabled: true,
+          autoPull,
+          site: work.source === "ao3" || work.source === "ffn" || work.source === "wattpad"
+            ? work.source
+            : undefined,
+        });
+        // autoPull may be stripped until BookOrbit ships the field — tolerate silently.
+        if (!upserted) {
+          mapped.warnings.push(
+            "Watch preferences could not be saved (BookOrbit fanfic-watch API unavailable).",
+          );
+        }
+      } else {
+        // Only disable when a watch already exists (BookOrbit rejects create-disabled).
+        const existing = await client.getFanficWatch(bookId);
+        if (existing) {
+          const upserted = await client.upsertFanficWatch(bookId, {
+            enabled: false,
+            autoPull: false,
+          });
+          if (!upserted) {
+            mapped.warnings.push(
+              "Could not disable Watch (BookOrbit fanfic-watch API unavailable).",
+            );
+          }
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      mapped.warnings.push(`Could not update Watch preferences (${msg}).`);
+    }
   }
 
   await saveSettings({ lastLibraryId: libraryId, lastFolderId: folderId ?? null });
@@ -298,5 +359,7 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     metadataWarnings: mapped.warnings,
     overwritten,
     metadataFailed,
+    watchEnabled: enableWatchOnSend,
+    autoPull: enableWatchOnSend && autoPull,
   };
 }

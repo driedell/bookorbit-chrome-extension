@@ -4,6 +4,7 @@ import { isUpdateAvailable, toBookOrbitUpdatedAt } from "./compare";
 import { sourceFromLinkUrl } from "./light-meta";
 import { offscreenLightMeta } from "./offscreen-client";
 import { gapBeforeNextFetch, sourcePollOrder } from "./politeness";
+import { drainPendingPulls } from "./pull";
 import {
   FANFIC_POLL_STATUS_KEY,
   type FanficPollStatus,
@@ -92,7 +93,26 @@ export async function runLightPoll(opts?: {
         unchanged: !advanced,
       });
       summary.checked += 1;
-      if (advanced) summary.updates += 1;
+      if (advanced) {
+        summary.updates += 1;
+        // BookOrbit queues Pull on report-update when autoPull is on — drain promptly
+        // (also covered by the post-poll drain; this starts the pull without waiting
+        // for the rest of the watch list).
+        if (watch.autoPull === true) {
+          try {
+            const drained = await drainPendingPulls({ bookId: watch.bookId });
+            summary.pulls += drained.pulls;
+            summary.errors += drained.errors;
+          } catch (drainErr) {
+            summary.errors += 1;
+            console.warn(
+              "[Send to BookOrbit] auto-pull drain failed",
+              watch.bookId,
+              drainErr instanceof Error ? drainErr.message : drainErr,
+            );
+          }
+        }
+      }
     } catch (err) {
       summary.errors += 1;
       console.warn(

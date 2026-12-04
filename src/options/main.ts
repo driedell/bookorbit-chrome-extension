@@ -19,6 +19,8 @@ const ensureBtn = document.getElementById("ensureFields") as HTMLButtonElement;
 const checkNowBtn = document.getElementById("checkNow") as HTMLButtonElement;
 const pollDaily = document.getElementById("pollDaily") as HTMLInputElement;
 const pollWeekly = document.getElementById("pollWeekly") as HTMLInputElement;
+const defaultWatchEl = document.getElementById("defaultWatch") as HTMLInputElement;
+const defaultAutoPullEl = document.getElementById("defaultAutoPull") as HTMLInputElement;
 const pollStatusEl = document.getElementById("pollStatus")!;
 const messageEl = document.getElementById("message")!;
 
@@ -31,6 +33,18 @@ function selectedPollInterval(): PollInterval {
 function setPollIntervalUi(interval: PollInterval) {
   pollDaily.checked = interval !== "weekly";
   pollWeekly.checked = interval === "weekly";
+}
+
+function syncAutoPullEnabled() {
+  const watchOn = defaultWatchEl.checked;
+  defaultAutoPullEl.disabled = !watchOn;
+  if (!watchOn) defaultAutoPullEl.checked = false;
+}
+
+function setSendDefaultsUi(watch: boolean, autoPull: boolean) {
+  defaultWatchEl.checked = watch;
+  defaultAutoPullEl.checked = watch && autoPull;
+  syncAutoPullEnabled();
 }
 
 function setPollStatus(text: string) {
@@ -105,6 +119,7 @@ async function init() {
   baseUrlInput.value = settings.baseUrl || DEFAULT_BASE_URL;
   apiKeyInput.value = settings.apiKey;
   setPollIntervalUi(settings.pollInterval);
+  setSendDefaultsUi(settings.defaultWatchForUpdates, settings.defaultAutoPullUpdates);
   if (settings.apiKey.trim()) {
     try {
       await ensureHostPermission(settings.baseUrl);
@@ -130,12 +145,15 @@ form.addEventListener("submit", (e) => {
       const apiKey = apiKeyInput.value.trim();
       const libraryId = libraryEl.value ? Number(libraryEl.value) : undefined;
       const pollInterval = selectedPollInterval();
+      syncAutoPullEnabled();
       // Preserve lastFolderId — folder is chosen in the popup.
       await saveSettings({
         baseUrl,
         apiKey,
         lastLibraryId: libraryId,
         pollInterval,
+        defaultWatchForUpdates: defaultWatchEl.checked,
+        defaultAutoPullUpdates: defaultWatchEl.checked && defaultAutoPullEl.checked,
       });
       await chrome.runtime.sendMessage({ type: "FANFIC_SET_POLL_INTERVAL", pollInterval });
       baseUrlInput.value = baseUrl;
@@ -149,6 +167,25 @@ form.addEventListener("submit", (e) => {
       setMessage(err instanceof Error ? err.message : String(err), "err");
     }
   })();
+});
+
+defaultWatchEl.addEventListener("change", () => {
+  syncAutoPullEnabled();
+  void saveSettings({
+    defaultWatchForUpdates: defaultWatchEl.checked,
+    defaultAutoPullUpdates: defaultWatchEl.checked && defaultAutoPullEl.checked,
+  }).catch((err) => {
+    setMessage(err instanceof Error ? err.message : String(err), "err");
+  });
+});
+
+defaultAutoPullEl.addEventListener("change", () => {
+  void saveSettings({
+    defaultWatchForUpdates: defaultWatchEl.checked,
+    defaultAutoPullUpdates: defaultWatchEl.checked && defaultAutoPullEl.checked,
+  }).catch((err) => {
+    setMessage(err instanceof Error ? err.message : String(err), "err");
+  });
 });
 
 for (const el of [pollDaily, pollWeekly]) {

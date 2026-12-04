@@ -16,6 +16,11 @@ export interface FanficWatch {
   bookTitle?: string | null;
   organizationMode?: "book_per_file" | "book_per_folder";
   pullUnsupported?: boolean;
+  /**
+   * When true, BookOrbit queues Pull (`pullRequestedAt`) on newly available
+   * report-update. Optional until BookOrbit ships `auto_pull` (tolerate missing).
+   */
+  autoPull?: boolean;
   baselineChapterCount?: number | null;
   baselineUpdatedAt?: string | null;
   baselineWordCount?: number | null;
@@ -31,6 +36,17 @@ export interface FanficWatch {
   pullProgress?: FanficPullProgressView | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** Body for PUT /books/:bookId/fanfic-watch */
+export interface UpsertFanficWatchBody {
+  enabled: boolean;
+  /** Optional until BookOrbit ships auto_pull — extension retries without it on 400. */
+  autoPull?: boolean;
+  baselineChapterCount?: number | null;
+  baselineUpdatedAt?: string | null;
+  baselineWordCount?: number | null;
+  site?: FanficSite;
 }
 
 /** Body for POST /books/:bookId/fanfic-watch/report-update */

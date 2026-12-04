@@ -2,6 +2,10 @@ import type { PollInterval } from "../update/types";
 
 export const DEFAULT_BASE_URL = "http://localhost:3000";
 export const DEFAULT_POLL_INTERVAL: PollInterval = "daily";
+/** Default Watch for updates on Send when a Link URL is present. */
+export const DEFAULT_WATCH_FOR_UPDATES = true;
+/** Default Automatically pull updates on Send (requires Watch). */
+export const DEFAULT_AUTO_PULL_UPDATES = false;
 
 export interface ExtensionSettings {
   baseUrl: string;
@@ -10,6 +14,16 @@ export interface ExtensionSettings {
   lastFolderId?: number | null;
   /** Light meta poll cadence (chrome.alarms). */
   pollInterval: PollInterval;
+  /**
+   * Options default: enable Fanfic Watch on Send when Link is present.
+   * Popup can override per Send.
+   */
+  defaultWatchForUpdates: boolean;
+  /**
+   * Options default: set autoPull on the watch created/updated on Send.
+   * Requires Watch; ignored when Watch is off.
+   */
+  defaultAutoPullUpdates: boolean;
 }
 
 const STORAGE_KEYS = {
@@ -18,7 +32,13 @@ const STORAGE_KEYS = {
   lastLibraryId: "lastLibraryId",
   lastFolderId: "lastFolderId",
   pollInterval: "pollInterval",
+  defaultWatchForUpdates: "defaultWatchForUpdates",
+  defaultAutoPullUpdates: "defaultAutoPullUpdates",
 } as const;
+
+export function normalizeBool(raw: unknown, fallback: boolean): boolean {
+  return typeof raw === "boolean" ? raw : fallback;
+}
 
 export function normalizePollInterval(raw: unknown): PollInterval {
   return raw === "weekly" ? "weekly" : "daily";
@@ -45,7 +65,16 @@ export async function loadSettings(): Promise<ExtensionSettings> {
     STORAGE_KEYS.lastLibraryId,
     STORAGE_KEYS.lastFolderId,
     STORAGE_KEYS.pollInterval,
+    STORAGE_KEYS.defaultWatchForUpdates,
+    STORAGE_KEYS.defaultAutoPullUpdates,
   ]);
+  const defaultWatchForUpdates = normalizeBool(
+    stored.defaultWatchForUpdates,
+    DEFAULT_WATCH_FOR_UPDATES,
+  );
+  const defaultAutoPullUpdates =
+    defaultWatchForUpdates &&
+    normalizeBool(stored.defaultAutoPullUpdates, DEFAULT_AUTO_PULL_UPDATES);
   return {
     baseUrl: typeof stored.baseUrl === "string" && stored.baseUrl ? stored.baseUrl : DEFAULT_BASE_URL,
     apiKey: typeof stored.apiKey === "string" ? stored.apiKey : "",
@@ -55,6 +84,8 @@ export async function loadSettings(): Promise<ExtensionSettings> {
         ? (stored.lastFolderId as number | null)
         : undefined,
     pollInterval: normalizePollInterval(stored.pollInterval),
+    defaultWatchForUpdates,
+    defaultAutoPullUpdates,
   };
 }
 
@@ -70,12 +101,24 @@ export async function saveSettings(partial: Partial<ExtensionSettings>): Promise
   if (partial.pollInterval !== undefined) {
     next.pollInterval = normalizePollInterval(partial.pollInterval);
   }
+  if (partial.defaultWatchForUpdates !== undefined) {
+    next.defaultWatchForUpdates = Boolean(partial.defaultWatchForUpdates);
+  }
+  if (partial.defaultAutoPullUpdates !== undefined) {
+    next.defaultAutoPullUpdates = Boolean(partial.defaultAutoPullUpdates);
+  }
+  // Auto-pull requires Watch.
+  if (!next.defaultWatchForUpdates) {
+    next.defaultAutoPullUpdates = false;
+  }
   await chrome.storage.sync.set({
     [STORAGE_KEYS.baseUrl]: next.baseUrl,
     [STORAGE_KEYS.apiKey]: next.apiKey,
     [STORAGE_KEYS.lastLibraryId]: next.lastLibraryId ?? null,
     [STORAGE_KEYS.lastFolderId]: next.lastFolderId ?? null,
     [STORAGE_KEYS.pollInterval]: next.pollInterval,
+    [STORAGE_KEYS.defaultWatchForUpdates]: next.defaultWatchForUpdates,
+    [STORAGE_KEYS.defaultAutoPullUpdates]: next.defaultAutoPullUpdates,
   });
   return next;
 }

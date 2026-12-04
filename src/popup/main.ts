@@ -46,6 +46,8 @@ const scrapeWarningsEl = el<HTMLElement>("scrape-warnings");
 const destinationEl = el<HTMLElement>("destination");
 const destinationText = el<HTMLElement>("destination-text");
 const folderEl = el<HTMLSelectElement>("folder");
+const watchUpdatesEl = el<HTMLInputElement>("watch-updates");
+const autoPullUpdatesEl = el<HTMLInputElement>("auto-pull-updates");
 const sendBtn = el<HTMLButtonElement>("send");
 const progressEl = el<HTMLElement>("progress");
 const barFill = el<HTMLElement>("bar-fill");
@@ -56,7 +58,6 @@ const metaWarningsEl = el<HTMLElement>("meta-warnings");
 const errorEl = el<HTMLElement>("error");
 const errorText = el<HTMLElement>("error-text");
 const openOptions = el<HTMLButtonElement>("open-options");
-const openOptionsDest = el<HTMLAnchorElement>("open-options-dest");
 const checkUpdatesBtn = el<HTMLButtonElement>("check-updates");
 
 let snapshot: WorkSnapshot | null = null;
@@ -83,6 +84,25 @@ function clearError() {
 function openOptionsPage(e: Event) {
   e.preventDefault();
   void chrome.runtime.openOptionsPage();
+}
+
+function syncAutoPullToggle() {
+  if (!watchUpdatesEl || !autoPullUpdatesEl) return;
+  const watchOn = watchUpdatesEl.checked;
+  autoPullUpdatesEl.disabled = !watchOn;
+  if (!watchOn) autoPullUpdatesEl.checked = false;
+}
+
+function selectedWatchPrefs(): { enableFanficWatch: boolean; autoPull: boolean } {
+  const enableFanficWatch = Boolean(watchUpdatesEl?.checked);
+  const autoPull = enableFanficWatch && Boolean(autoPullUpdatesEl?.checked);
+  return { enableFanficWatch, autoPull };
+}
+
+function applyWatchDefaults(watch: boolean, autoPull: boolean) {
+  if (watchUpdatesEl) watchUpdatesEl.checked = watch;
+  if (autoPullUpdatesEl) autoPullUpdatesEl.checked = watch && autoPull;
+  syncAutoPullToggle();
 }
 
 type CheckNowResponse = {
@@ -280,6 +300,7 @@ async function resolveDestination() {
   }
   libraryId = lib.id;
   renderDestination(lib, settings.lastFolderId ?? null);
+  applyWatchDefaults(settings.defaultWatchForUpdates, settings.defaultAutoPullUpdates);
 }
 
 async function handleSendClick() {
@@ -316,6 +337,7 @@ async function handleSendClick() {
     const tab = await getActiveTab();
     const destLibraryId = libraryId;
     const destFolderId = selectedFolderId();
+    const { enableFanficWatch, autoPull } = selectedWatchPrefs();
     await saveSettings({ lastFolderId: destFolderId });
 
     if (pageKind === "series") {
@@ -350,6 +372,8 @@ async function handleSendClick() {
           libraryId: destLibraryId,
           folderId: destFolderId,
           work,
+          enableFanficWatch,
+          autoPull,
           onProgress: (stage, detail, percent) => {
             progressText.textContent = `Work ${i + 1}/${works.length}: ${detail || stage}`;
             if (typeof percent === "number") {
@@ -401,6 +425,8 @@ async function handleSendClick() {
         libraryId: destLibraryId,
         folderId: destFolderId,
         work: snapshot,
+        enableFanficWatch,
+        autoPull,
         onProgress: (stage, detail, percent) => {
           progressText.textContent = detail || stage;
           if (typeof percent === "number") {
@@ -450,12 +476,17 @@ async function init() {
     }
 
     on(openOptions, "click", openOptionsPage);
-    on(openOptionsDest, "click", openOptionsPage);
     on(checkUpdatesBtn, "click", () => {
       void handleCheckUpdatesClick();
     });
     on(folderEl, "change", () => {
       void persistSelectedFolder();
+    });
+    on(watchUpdatesEl, "change", () => {
+      syncAutoPullToggle();
+    });
+    on(autoPullUpdatesEl, "change", () => {
+      syncAutoPullToggle();
     });
     on(sendBtn, "click", () => {
       void handleSendClick();

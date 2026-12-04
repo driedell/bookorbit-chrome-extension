@@ -217,25 +217,38 @@ code {
   color: var(--accent);
 }
 
-fieldset.poll-interval {
+fieldset.poll-interval,
+fieldset.send-defaults {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   display: flex;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
   align-items: center;
 }
 
-fieldset.poll-interval legend {
+fieldset.send-defaults {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+fieldset.poll-interval legend,
+fieldset.send-defaults legend {
   padding: 0 6px;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 650;
 }
 
-label.radio {
+fieldset.send-defaults .hint {
+  margin: 0;
+}
+
+label.radio,
+label.check {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -244,11 +257,16 @@ label.radio {
   cursor: pointer;
 }
 
-label.radio input {
+label.radio input,
+label.check input {
   width: auto;
   padding: 0;
   margin: 0;
   accent-color: var(--accent);
+}
+
+label.check input:disabled {
+  cursor: not-allowed;
 }
 
 .poll-status {
