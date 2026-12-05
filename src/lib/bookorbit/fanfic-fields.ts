@@ -10,16 +10,17 @@ export interface DesiredFanficField {
 }
 
 /**
- * Custom fields for fanfic uploads (text until list-field lands).
+ * Custom fields for fanfic uploads.
+ * Warnings / Rating / Relationships / Characters / Categories use list chips.
  * Fandoms → built-in genres; freeform/additional tags → built-in tags (not custom fields).
  */
 export const DESIRED_FANFIC_FIELDS: DesiredFanficField[] = [
   { label: LINK_FIELD_LABEL, type: "url" },
-  { label: "Warnings", type: "text" },
-  { label: "Rating", type: "text" },
-  { label: "Relationships", type: "text" },
-  { label: "Characters", type: "text" },
-  { label: "Categories", type: "text" },
+  { label: "Warnings", type: "list" },
+  { label: "Rating", type: "list" },
+  { label: "Relationships", type: "list" },
+  { label: "Characters", type: "list" },
+  { label: "Categories", type: "list" },
   { label: "Complete", type: "boolean" },
   { label: "Word Count", type: "number" },
 ];

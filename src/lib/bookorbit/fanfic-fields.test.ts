@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { DESIRED_FANFIC_FIELDS, MANAGE_LIBRARIES_PERMISSION } from "./fanfic-fields";
 
 describe("fanfic fields catalog", () => {
-  it("includes Link, remaining tag texts, Complete, and Word Count (not Fandoms/Additional Tags)", () => {
+  it("includes Link, list facets, Complete, and Word Count (not Fandoms/Additional Tags)", () => {
     expect(DESIRED_FANFIC_FIELDS).toEqual([
       { label: "Link", type: "url" },
-      { label: "Warnings", type: "text" },
-      { label: "Rating", type: "text" },
-      { label: "Relationships", type: "text" },
-      { label: "Characters", type: "text" },
-      { label: "Categories", type: "text" },
+      { label: "Warnings", type: "list" },
+      { label: "Rating", type: "list" },
+      { label: "Relationships", type: "list" },
+      { label: "Characters", type: "list" },
+      { label: "Categories", type: "list" },
       { label: "Complete", type: "boolean" },
       { label: "Word Count", type: "number" },
     ]);

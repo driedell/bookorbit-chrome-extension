@@ -57,7 +57,7 @@ export interface BookCard {
   libraryId?: number;
   title: string | null;
   files: BookFileRef[];
-  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;
+  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | string[] | null }>;
 }
 
 export interface BooksPage {
@@ -84,7 +84,7 @@ export interface UploadSessionResponse {
   errorMessage?: string | null;
 }
 
-export type CustomMetadataFieldType = "text" | "url" | "number" | "date" | "boolean";
+export type CustomMetadataFieldType = "text" | "url" | "number" | "date" | "boolean" | "list";
 
 export interface CustomMetadataFieldSummary {
   id: number;
@@ -125,7 +125,7 @@ export interface UpdateBookMetadataDto {
   seriesIndex?: string | null;
   publishedDate?: string | null;
   publishedYear?: number | null;
-  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | null }>;
+  customMetadata?: Array<{ fieldId: number; value: string | number | boolean | string[] | null }>;
   /** BookOrbit enables fanfic Watch after Send when a Link URL is present. */
   enableFanficWatch?: boolean;
 }

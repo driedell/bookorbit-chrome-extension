@@ -116,7 +116,7 @@ function findField(
   });
 }
 
-function pushJoinedText(
+function pushListValues(
   customMetadata: NonNullable<UpdateBookMetadataDto["customMetadata"]>,
   warnings: string[],
   fields: CustomMetadataFieldSummary[],
@@ -126,9 +126,25 @@ function pushJoinedText(
   missingLabel: string,
 ): void {
   if (!values?.length) return;
-  const field = findField(fields, libraryId, { labels, type: "text" });
+  const chips = values.map((v) => v.trim()).filter(Boolean);
+  if (!chips.length) return;
+  const field = findField(fields, libraryId, { labels, type: "list" });
   if (field) {
-    customMetadata.push({ fieldId: field.id, value: values.join(", ") });
+    customMetadata.push({ fieldId: field.id, value: chips });
+    return;
+  }
+  const wrongType = fields.find(
+    (f) =>
+      !f.archivedAt &&
+      f.enabledLibraryIds.includes(libraryId) &&
+      labels.some((l) => l.toLowerCase() === f.label.toLowerCase()) &&
+      f.type !== "list",
+  );
+  if (wrongType) {
+    warnings.push(
+      `${missingLabel} field “${wrongType.label}” is type ${wrongType.type}, not list; values were not written. ` +
+        `Archive the old field in BookOrbit and recreate it as list (or let Options Ensure create it).`,
+    );
   } else {
     warnings.push(`${missingLabel} custom field not found; values were not written.`);
   }
@@ -158,7 +174,7 @@ export function mapWorkToMetadata(
     );
   }
 
-  pushJoinedText(
+  pushListValues(
     customMetadata,
     warnings,
     fields,
@@ -168,17 +184,20 @@ export function mapWorkToMetadata(
     "Warnings",
   );
 
-  const ratingField = findField(fields, libraryId, {
-    labels: ["Rating", "AO3 Rating"],
-    type: "text",
-  });
-  if (ratingField && work.rating) {
-    customMetadata.push({ fieldId: ratingField.id, value: work.rating });
-  } else if (work.rating) {
-    warnings.push("Rating custom field not found; rating was not written.");
+  const ratingTrimmed = work.rating?.trim();
+  if (ratingTrimmed) {
+    pushListValues(
+      customMetadata,
+      warnings,
+      fields,
+      libraryId,
+      [ratingTrimmed],
+      ["Rating", "AO3 Rating"],
+      "Rating",
+    );
   }
 
-  pushJoinedText(
+  pushListValues(
     customMetadata,
     warnings,
     fields,
@@ -187,7 +206,7 @@ export function mapWorkToMetadata(
     ["Relationships", "Relationship"],
     "Relationships",
   );
-  pushJoinedText(
+  pushListValues(
     customMetadata,
     warnings,
     fields,
@@ -196,7 +215,7 @@ export function mapWorkToMetadata(
     ["Characters", "Character"],
     "Characters",
   );
-  pushJoinedText(
+  pushListValues(
     customMetadata,
     warnings,
     fields,

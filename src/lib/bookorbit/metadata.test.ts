@@ -44,11 +44,11 @@ const fields: CustomMetadataFieldSummary[] = [field(10, LINK_FIELD_LABEL, "url")
 
 const allFields: CustomMetadataFieldSummary[] = [
   ...fields,
-  field(12, "Warnings", "text"),
-  field(13, "Rating", "text"),
-  field(14, "Relationships", "text"),
-  field(15, "Characters", "text"),
-  field(16, "Categories", "text"),
+  field(12, "Warnings", "list"),
+  field(13, "Rating", "list"),
+  field(14, "Relationships", "list"),
+  field(15, "Characters", "list"),
+  field(16, "Categories", "list"),
   field(18, "Complete", "boolean"),
   field(19, "Word Count", "number"),
 ];
@@ -72,7 +72,7 @@ describe("mapWorkToMetadata", () => {
     expect(warnings.some((w) => /Fandoms|Additional Tags/i.test(w))).toBe(false);
   });
 
-  it("maps remaining fanfic custom fields including Complete boolean and Word Count number", () => {
+  it("maps remaining fanfic custom fields including list chips, Complete boolean and Word Count number", () => {
     const { dto, warnings } = mapWorkToMetadata(work, 1, allFields);
     expect(warnings).toEqual([]);
     expect(dto.genres).toEqual(["Fandom X"]);
@@ -80,11 +80,11 @@ describe("mapWorkToMetadata", () => {
     expect(dto.customMetadata).toEqual(
       expect.arrayContaining([
         { fieldId: 10, value: work.sourceUrl },
-        { fieldId: 12, value: "Graphic Depictions Of Violence" },
-        { fieldId: 13, value: "Mature" },
-        { fieldId: 14, value: "A/B" },
-        { fieldId: 15, value: "A, B" },
-        { fieldId: 16, value: "M/M" },
+        { fieldId: 12, value: ["Graphic Depictions Of Violence"] },
+        { fieldId: 13, value: ["Mature"] },
+        { fieldId: 14, value: ["A/B"] },
+        { fieldId: 15, value: ["A", "B"] },
+        { fieldId: 16, value: ["M/M"] },
         { fieldId: 18, value: true },
         { fieldId: 19, value: 12345 },
       ]),
@@ -93,6 +93,15 @@ describe("mapWorkToMetadata", () => {
     expect(dto.customMetadata?.some((c) => c.value === "fluff")).toBe(false);
     const wordEntry = dto.customMetadata?.find((c) => c.fieldId === 19);
     expect(typeof wordEntry?.value).toBe("number");
+    const ratingEntry = dto.customMetadata?.find((c) => c.fieldId === 13);
+    expect(Array.isArray(ratingEntry?.value)).toBe(true);
+  });
+
+  it("warns when a list facet still exists as text", () => {
+    const textWarnings = [field(10, LINK_FIELD_LABEL, "url"), field(12, "Warnings", "text")];
+    const { warnings, dto } = mapWorkToMetadata(work, 1, textWarnings);
+    expect(warnings.some((w) => /Warnings.*type text, not list/i.test(w))).toBe(true);
+    expect(dto.customMetadata?.some((c) => c.fieldId === 12)).toBe(false);
   });
 
   it("writes Complete false for WIPs", () => {
