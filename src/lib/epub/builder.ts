@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { sanitizeSeriesIndex } from "../bookorbit/metadata";
 import type { WorkSnapshot } from "../sites/types";
 import { escapeXml, sanitizeFilename, sanitizeHtmlToXhtml } from "./sanitize";
 
@@ -103,6 +104,21 @@ ${navPoints}
 </ncx>`;
 }
 
+function buildSeriesMeta(work: WorkSnapshot): string {
+  const seriesName = work.seriesName?.trim();
+  const seriesIndex = sanitizeSeriesIndex(work.seriesIndex);
+  // BookOrbit's OPF parser prefers calibre:series; include EPUB3 collection too for other tools.
+  // Embedding series in the EPUB stops async upload extract from wiping a post-upload metadata PATCH.
+  if (!seriesName || !seriesIndex) return "";
+  return (
+    `    <meta name="calibre:series" content="${escapeXml(seriesName)}"/>\n` +
+    `    <meta name="calibre:series_index" content="${escapeXml(seriesIndex)}"/>\n` +
+    `    <meta id="series" property="belongs-to-collection">${escapeXml(seriesName)}</meta>\n` +
+    `    <meta refines="#series" property="collection-type">series</meta>\n` +
+    `    <meta refines="#series" property="group-position">${escapeXml(seriesIndex)}</meta>\n`
+  );
+}
+
 function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string {
   const creators = (work.authors.length ? work.authors : ["Unknown"])
     .map((a) => `    <dc:creator>${escapeXml(a)}</dc:creator>`)
@@ -110,6 +126,7 @@ function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string
   const language = escapeXml(work.language || "en");
   const description = work.summary ? `    <dc:description>${escapeXml(work.summary)}</dc:description>\n` : "";
   const source = `    <dc:source>${escapeXml(work.sourceUrl)}</dc:source>\n`;
+  const seriesMeta = buildSeriesMeta(work);
   const manifestChapters = work.chapters
     .map(
       (ch) =>
@@ -129,7 +146,7 @@ function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string
     <dc:title>${escapeXml(work.title)}</dc:title>
 ${creators}
     <dc:language>${language}</dc:language>
-${description}${source}${coverMeta}    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
+${description}${source}${seriesMeta}${coverMeta}    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>

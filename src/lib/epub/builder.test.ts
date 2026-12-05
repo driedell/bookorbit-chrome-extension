@@ -82,5 +82,34 @@ describe("buildEpub", () => {
     const ch2 = await zip.file("OEBPS/chapters/chapter-0002.xhtml")!.async("string");
     expect(ch2).toContain("Chapter two");
     expect(ch2).not.toContain("chapter-summary");
+
+    const opf = await zip.file("OEBPS/content.opf")!.async("string");
+    expect(opf).not.toContain("calibre:series");
+    expect(opf).not.toContain("belongs-to-collection");
+  });
+
+  it("embeds Calibre + EPUB3 series meta when seriesName and seriesIndex are set", async () => {
+    const result = await buildEpub({
+      ...sampleWork,
+      seriesName: "Green and Silver",
+      seriesIndex: "3",
+    });
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const opf = await zip.file("OEBPS/content.opf")!.async("string");
+    expect(opf).toContain('<meta name="calibre:series" content="Green and Silver"/>');
+    expect(opf).toContain('<meta name="calibre:series_index" content="3"/>');
+    expect(opf).toContain('property="belongs-to-collection">Green and Silver</meta>');
+    expect(opf).toContain('property="group-position">3</meta>');
+  });
+
+  it("omits series meta when seriesIndex is not a numeric label", async () => {
+    const result = await buildEpub({
+      ...sampleWork,
+      seriesName: "Green and Silver",
+      seriesIndex: "Part 3",
+    });
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const opf = await zip.file("OEBPS/content.opf")!.async("string");
+    expect(opf).not.toContain("calibre:series");
   });
 });
