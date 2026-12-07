@@ -38,7 +38,7 @@ async function handleFanficMessage(message: ThinMessage): Promise<Record<string,
         ok: true,
         nestOwnsDetect: true,
         status: {
-          detail: "BookOrbit Nest owns daily/weekly detect. Use Check for updates in the library UI.",
+          detail: "BookOrbit Nest owns daily/weekly detect. Use Scan FanFics in the library UI.",
         },
       };
     case "FANFIC_GET_PULL_PROGRESS":
@@ -53,7 +53,7 @@ async function handleFanficMessage(message: ThinMessage): Promise<Record<string,
       return {
         ok: false,
         nestOwnsDetect: true,
-        error: "Nest owns detect. Use Check for updates in BookOrbit (library header or book Details).",
+        error: "Nest owns detect. Use Scan FanFics in BookOrbit (library header or book Details).",
       };
     case "FANFIC_DRAIN_PENDING_PULLS":
     case "FANFIC_PULL_UPDATE":
