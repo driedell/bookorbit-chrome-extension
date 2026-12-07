@@ -63,7 +63,11 @@ export class BookOrbitClient {
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new BookOrbitApiError(`Invalid JSON from BookOrbit (${res.status})`, res.status, text);
+      throw new BookOrbitApiError(
+        `Invalid JSON from BookOrbit (${res.status})`,
+        res.status,
+        text,
+      );
     }
   }
 
@@ -103,10 +107,13 @@ export class BookOrbitClient {
     const perms = new Set(me.permissions ?? []);
     const hasAll = perms.has("*") || Boolean(me.isSuperuser);
     const missing: string[] = [];
-    if (!hasAll && !perms.has(REQUIRED_UPLOAD_PERMISSION)) missing.push(REQUIRED_UPLOAD_PERMISSION);
-    if (!hasAll && !perms.has(REQUIRED_METADATA_PERMISSION)) missing.push(REQUIRED_METADATA_PERMISSION);
+    if (!hasAll && !perms.has(REQUIRED_UPLOAD_PERMISSION))
+      missing.push(REQUIRED_UPLOAD_PERMISSION);
+    if (!hasAll && !perms.has(REQUIRED_METADATA_PERMISSION))
+      missing.push(REQUIRED_METADATA_PERMISSION);
     const hasDelete = hasAll || perms.has(REQUIRED_DELETE_PERMISSION);
-    const hasManageLibraries = hasAll || perms.has(OPTIONAL_MANAGE_LIBRARIES_PERMISSION);
+    const hasManageLibraries =
+      hasAll || perms.has(OPTIONAL_MANAGE_LIBRARIES_PERMISSION);
     return { me, missing, hasDelete, hasManageLibraries };
   }
 
@@ -180,29 +187,39 @@ export class BookOrbitClient {
     });
   }
 
-  async listActiveCustomMetadataFields(): Promise<CustomMetadataFieldSummary[]> {
-    return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
+  async listActiveCustomMetadataFields(): Promise<
+    CustomMetadataFieldSummary[]
+  > {
+    return this.request<CustomMetadataFieldSummary[]>(
+      "/custom-metadata/fields/active",
+    );
   }
 
   async createCustomMetadataField(
     dto: CreateCustomMetadataFieldDto,
   ): Promise<CustomMetadataFieldDefinition> {
-    return this.request<CustomMetadataFieldDefinition>("/custom-metadata/fields", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(dto),
-    });
+    return this.request<CustomMetadataFieldDefinition>(
+      "/custom-metadata/fields",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dto),
+      },
+    );
   }
 
   async updateCustomMetadataField(
     fieldId: number,
     dto: UpdateCustomMetadataFieldDto,
   ): Promise<CustomMetadataFieldDefinition> {
-    return this.request<CustomMetadataFieldDefinition>(`/custom-metadata/fields/${fieldId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(dto),
-    });
+    return this.request<CustomMetadataFieldDefinition>(
+      `/custom-metadata/fields/${fieldId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dto),
+      },
+    );
   }
 
   private async queryLibrary(
@@ -283,8 +300,12 @@ export class BookOrbitClient {
     onProgress?: (detail: string) => void,
   ): Promise<UploadResult> {
     const capabilities = await this.getUploadCapabilities();
-    const chunkSize = capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
-    const maxDirect = Math.min(chunkSize, capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY);
+    const chunkSize =
+      capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
+    const maxDirect = Math.min(
+      chunkSize,
+      capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY,
+    );
     const target: UploadTarget = {
       kind: "library",
       libraryId,
@@ -333,15 +354,25 @@ export class BookOrbitClient {
     }
 
     const capabilities = await this.getUploadCapabilities();
-    const chunkSize = capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
-    const maxDirect = Math.min(chunkSize, capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY);
+    const chunkSize =
+      capabilities.chunkSizeBytes || UPLOAD_CHUNK_FALLBACK_BYTES;
+    const maxDirect = Math.min(
+      chunkSize,
+      capabilities.maxFileSizeBytes || Number.POSITIVE_INFINITY,
+    );
 
     if (file.size <= maxDirect) {
       onProgress?.("Uploading replacement EPUB…");
       await this.multipartAddFile(bookId, file, filename);
     } else {
       onProgress?.("Starting chunked replacement upload…");
-      await this.chunkedUpload({ kind: "existing_book", bookId }, file, filename, chunkSize, onProgress);
+      await this.chunkedUpload(
+        { kind: "existing_book", bookId },
+        file,
+        filename,
+        chunkSize,
+        onProgress,
+      );
     }
 
     return {
@@ -360,12 +391,18 @@ export class BookOrbitClient {
   ): Promise<UploadResult> {
     const form = new FormData();
     form.append("file", file, filename);
-    const qs = folderId != null ? `?folderId=${encodeURIComponent(String(folderId))}` : "";
-    const res = await fetch(`${this.apiRoot()}/libraries/${libraryId}/upload${qs}`, {
-      method: "POST",
-      headers: this.headers(),
-      body: form,
-    });
+    const qs =
+      folderId != null
+        ? `?folderId=${encodeURIComponent(String(folderId))}`
+        : "";
+    const res = await fetch(
+      `${this.apiRoot()}/libraries/${libraryId}/upload${qs}`,
+      {
+        method: "POST",
+        headers: this.headers(),
+        body: form,
+      },
+    );
     if (!res.ok) {
       let body: unknown;
       try {
@@ -373,12 +410,20 @@ export class BookOrbitClient {
       } catch {
         body = undefined;
       }
-      throw new BookOrbitApiError(`Upload failed (${res.status})`, res.status, body);
+      throw new BookOrbitApiError(
+        `Upload failed (${res.status})`,
+        res.status,
+        body,
+      );
     }
     return this.parseJson<UploadResult>(res);
   }
 
-  private async multipartAddFile(bookId: number, file: Blob, filename: string): Promise<void> {
+  private async multipartAddFile(
+    bookId: number,
+    file: Blob,
+    filename: string,
+  ): Promise<void> {
     const form = new FormData();
     form.append("file", file, filename);
     const res = await fetch(`${this.apiRoot()}/books/${bookId}/files`, {
@@ -393,7 +438,11 @@ export class BookOrbitClient {
       } catch {
         body = undefined;
       }
-      throw new BookOrbitApiError(`Add file failed (${res.status})`, res.status, body);
+      throw new BookOrbitApiError(
+        `Add file failed (${res.status})`,
+        res.status,
+        body,
+      );
     }
   }
 
@@ -429,27 +478,37 @@ export class BookOrbitClient {
       const end = Math.min(offset + chunkSize, file.size);
       const chunk = file.slice(offset, end);
       onProgress?.(`Uploading chunk ${index + 1} (${end}/${file.size} bytes)…`);
-      const res = await fetch(`${this.apiRoot()}/uploads/${session.id}/chunks`, {
-        method: "POST",
-        headers: this.headers({
-          "Content-Type": "application/octet-stream",
-          "Upload-Offset": String(offset),
-        }),
-        body: chunk,
-      });
+      const res = await fetch(
+        `${this.apiRoot()}/uploads/${session.id}/chunks`,
+        {
+          method: "POST",
+          headers: this.headers({
+            "Content-Type": "application/octet-stream",
+            "Upload-Offset": String(offset),
+          }),
+          body: chunk,
+        },
+      );
       if (!res.ok) {
-        throw new BookOrbitApiError(`Chunk upload failed (${res.status})`, res.status);
+        throw new BookOrbitApiError(
+          `Chunk upload failed (${res.status})`,
+          res.status,
+        );
       }
       offset = end;
       index += 1;
     }
 
     onProgress?.("Finalizing upload…");
-    const completed = await this.request<UploadSessionResponse>(`/uploads/${session.id}/complete`, {
-      method: "POST",
-    });
+    const completed = await this.request<UploadSessionResponse>(
+      `/uploads/${session.id}/complete`,
+      {
+        method: "POST",
+      },
+    );
     const bookId =
-      completed.bookId ?? (target.kind === "existing_book" ? target.bookId : null);
+      completed.bookId ??
+      (target.kind === "existing_book" ? target.bookId : null);
     if (!bookId) {
       throw new BookOrbitApiError(
         completed.errorMessage || "Upload completed without a bookId",
@@ -465,7 +524,10 @@ export class BookOrbitClient {
     };
   }
 
-  async patchMetadata(bookId: number, metadata: UpdateBookMetadataDto): Promise<unknown> {
+  async patchMetadata(
+    bookId: number,
+    metadata: UpdateBookMetadataDto,
+  ): Promise<unknown> {
     return this.request(`/books/${bookId}/metadata`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -485,14 +547,21 @@ export class BookOrbitClient {
   }): Promise<{ items: FanficWatch[]; available: boolean }> {
     const qs = new URLSearchParams();
     if (opts?.enabled != null) qs.set("enabled", String(opts.enabled));
-    if (opts?.updateAvailable != null) qs.set("updateAvailable", String(opts.updateAvailable));
-    if (opts?.pendingPull != null) qs.set("pendingPull", String(opts.pendingPull));
+    if (opts?.updateAvailable != null)
+      qs.set("updateAvailable", String(opts.updateAvailable));
+    if (opts?.pendingPull != null)
+      qs.set("pendingPull", String(opts.pendingPull));
     const query = qs.toString() ? `?${qs.toString()}` : "";
     try {
-      const page = await this.request<{ items: FanficWatch[] }>(`/fanfic-watches${query}`);
+      const page = await this.request<{ items: FanficWatch[] }>(
+        `/fanfic-watches${query}`,
+      );
       return { items: page?.items ?? [], available: true };
     } catch (err) {
-      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
         return { items: [], available: false };
       }
       throw err;
@@ -506,10 +575,15 @@ export class BookOrbitClient {
    */
   async getFanficWatch(bookId: number): Promise<FanficWatch | null> {
     try {
-      const watch = await this.request<FanficWatch | null>(`/books/${bookId}/fanfic-watch`);
+      const watch = await this.request<FanficWatch | null>(
+        `/books/${bookId}/fanfic-watch`,
+      );
       return watch ?? null;
     } catch (err) {
-      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
         return null;
       }
       throw err;
@@ -535,7 +609,10 @@ export class BookOrbitClient {
     try {
       return await put(body);
     } catch (err) {
-      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
         return null;
       }
       if (
@@ -561,7 +638,10 @@ export class BookOrbitClient {
   }
 
   /** POST /books/:bookId/fanfic-watch/report-update after a light meta check. */
-  async reportFanficWatchUpdate(bookId: number, body: FanficReportUpdateBody): Promise<void> {
+  async reportFanficWatchUpdate(
+    bookId: number,
+    body: FanficReportUpdateBody,
+  ): Promise<void> {
     try {
       await this.request(`/books/${bookId}/fanfic-watch/report-update`, {
         method: "POST",
@@ -569,7 +649,10 @@ export class BookOrbitClient {
         body: JSON.stringify(body),
       });
     } catch (err) {
-      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
         return;
       }
       throw err;
@@ -577,11 +660,32 @@ export class BookOrbitClient {
   }
 
   /**
+   * Browser-assisted AO3 light-meta after Nest Scan hits 429/timeout.
+   * Posts navigate/work HTML; Nest parses chapter count + report-update.
+   */
+  async reportAssistedLightMeta(
+    bookId: number,
+    body: { url: string; html: string },
+  ): Promise<{ updateAvailable?: boolean }> {
+    return this.request(`/books/${bookId}/fanfic-watch/assisted-light-meta`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: body.url,
+        html: body.html,
+      }),
+    });
+  }
+
+  /**
    * POST /books/:bookId/fanfic-watch/pull-progress while Pull is in flight.
    * BookOrbit should echo this on FanficWatch.pullProgress for the Details UI.
    * 404/501 = endpoint not shipped yet → silent no-op.
    */
-  async reportFanficPullProgress(bookId: number, body: FanficPullProgressBody): Promise<void> {
+  async reportFanficPullProgress(
+    bookId: number,
+    body: FanficPullProgressBody,
+  ): Promise<void> {
     try {
       await this.request(`/books/${bookId}/fanfic-watch/pull-progress`, {
         method: "POST",
@@ -589,7 +693,10 @@ export class BookOrbitClient {
         body: JSON.stringify(body),
       });
     } catch (err) {
-      if (err instanceof BookOrbitApiError && (err.status === 404 || err.status === 501)) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
         return;
       }
       throw err;
@@ -612,7 +719,8 @@ export class BookOrbitClient {
     onProgress?.("Replacing EPUB in place…");
     const qs = new URLSearchParams();
     qs.set("chapterCount", String(meta.chapterCount));
-    if (typeof meta.wordCount === "number") qs.set("wordCount", String(meta.wordCount));
+    if (typeof meta.wordCount === "number")
+      qs.set("wordCount", String(meta.wordCount));
     if (meta.updatedAt) qs.set("updatedAt", meta.updatedAt);
     if (meta.site) qs.set("site", meta.site);
 

@@ -6,7 +6,7 @@ Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, a
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
 - Options: base URL, API key guidance, default **library**, Ensure fanfic fields; popup picks **folder** (remembered)
-- Fanfic update checks: Daily/Weekly light meta poll + **Check now**; reports update-available to BookOrbit; **Pull update** full-scrapes on demand (AO3 → FFN → Wattpad). AO3 Pull prefers quiet offscreen fetch (background tab fallback); progress POSTs to BookOrbit for the Details “Waiting for extension” bar. Pending Pull queue is drained every ~1 minute while Chrome runs (and on popup open / Check now)
+- Nest owns detect + Pull in the thin build. **Scan FanFics** may wake `FANFIC_ASSIST_LIGHT_META` so the extension fetches AO3 `/navigate` HTML with browser cookies when Nest hits 429/timeout; Nest still parses chapter count. FFN Send can browser-assist past Cloudflare (chapter HTML → Nest EPUB).
 - Validates the key with `GET /api/v1/auth/me`
 - Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
 - Builds an EPUB locally (EPUB3 nav + NCX TOC)
@@ -98,7 +98,7 @@ Without BookOrbit running, you can still build (`npm run build`), unit-test (`np
 - `offscreen` — light meta + quiet AO3 Pull scrape without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for immediate Pull wake (`FANFIC_PULL_UPDATE` with `bookId`, or `FANFIC_DRAIN_PENDING_PULLS`), Check now, and pull-progress messages. 1-minute pending-pull drain remains the fallback if the page message fails.
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_ASSIST_LIGHT_META` (AO3 Scan assist), plus legacy Pull wake message types.
 
 ## Out of scope
 

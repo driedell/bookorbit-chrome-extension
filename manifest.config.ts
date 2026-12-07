@@ -4,8 +4,8 @@ export default defineManifest({
   manifest_version: 3,
   name: "Send to BookOrbit",
   description:
-    "1-click Send AO3, FanFiction.net, and Wattpad work URLs to BookOrbit. Nest builds EPUBs; FFN can browser-assist past Cloudflare.",
-  version: "0.6.0",
+    "1-click Send AO3, FanFiction.net, and Wattpad work URLs to BookOrbit. Nest builds EPUBs; FFN Send and AO3 Scan can browser-assist.",
+  version: "0.7.0",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -59,7 +59,10 @@ export default defineManifest({
       run_at: "document_idle",
     },
     {
-      matches: ["https://www.fanfiction.net/s/*", "https://m.fanfiction.net/s/*"],
+      matches: [
+        "https://www.fanfiction.net/s/*",
+        "https://m.fanfiction.net/s/*",
+      ],
       js: ["src/content/ffn/index.ts"],
       run_at: "document_idle",
     },
