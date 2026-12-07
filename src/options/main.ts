@@ -1,5 +1,4 @@
 import { BookOrbitClient } from "../lib/bookorbit/client";
-import { ensureFanficCustomFields } from "../lib/bookorbit/fanfic-fields";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import {
   DEFAULT_BASE_URL,
@@ -14,7 +13,6 @@ const apiKeyInput = document.getElementById("apiKey") as HTMLInputElement;
 const libraryEl = document.getElementById("library") as HTMLSelectElement;
 const form = document.getElementById("form") as HTMLFormElement;
 const testBtn = document.getElementById("test") as HTMLButtonElement;
-const ensureBtn = document.getElementById("ensureFields") as HTMLButtonElement;
 const defaultWatchEl = document.getElementById("defaultWatch") as HTMLInputElement;
 const defaultAutoPullEl = document.getElementById("defaultAutoPull") as HTMLInputElement;
 const messageEl = document.getElementById("message")!;
@@ -47,7 +45,6 @@ function renderLibraries(preferredLibraryId?: number) {
     opt.textContent = "No writable EPUB libraries for this key";
     libraryEl.appendChild(opt);
     libraryEl.disabled = true;
-    ensureBtn.disabled = true;
     return;
   }
   for (const lib of libraries) {
@@ -60,7 +57,6 @@ function renderLibraries(preferredLibraryId?: number) {
   if (preferredLibraryId && libraries.some((l) => l.id === preferredLibraryId)) {
     libraryEl.value = String(preferredLibraryId);
   }
-  ensureBtn.disabled = !libraryEl.value;
 }
 
 async function loadLibrariesIntoUi(client: BookOrbitClient, preferredLibraryId?: number) {
@@ -86,10 +82,6 @@ async function init() {
     }
   }
 }
-
-libraryEl.addEventListener("change", () => {
-  ensureBtn.disabled = !libraryEl.value;
-});
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -149,7 +141,7 @@ testBtn.addEventListener("click", () => {
       }
       await ensureHostPermission(baseUrl);
       const client = new BookOrbitClient(baseUrl, apiKey);
-      const { me, missing, hasDelete, hasManageLibraries } = await client.validateKey();
+      const { me, missing, hasManageLibraries } = await client.validateKey();
       if (missing.length) {
         setMessage(
           `Connected as ${me.username}, but missing: ${missing.join(", ")}. Enable Upload books and Edit metadata.`,
@@ -158,10 +150,9 @@ testBtn.addEventListener("click", () => {
         return;
       }
       await loadLibrariesIntoUi(client, Number(libraryEl.value) || undefined);
-      const extras = [
-        hasDelete ? "Delete books" : "no Delete books (overwrite disabled)",
-        hasManageLibraries ? "Manage libraries" : "no Manage libraries (manual field setup)",
-      ].join("; ");
+      const extras = hasManageLibraries
+        ? "Manage libraries (Nest can ensure fanfic fields)"
+        : "no Manage libraries (create fanfic fields in BookOrbit if import needs them)";
       setMessage(`OK — ${me.username}. ${extras}.`, "ok");
       await saveSettings({
         baseUrl,
@@ -169,39 +160,6 @@ testBtn.addEventListener("click", () => {
         lastLibraryId: libraryEl.value ? Number(libraryEl.value) : undefined,
       });
       baseUrlInput.value = baseUrl;
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : String(err), "err");
-    }
-  })();
-});
-
-ensureBtn.addEventListener("click", () => {
-  void (async () => {
-    try {
-      const baseUrl = normalizeBaseUrl(baseUrlInput.value || DEFAULT_BASE_URL);
-      const apiKey = apiKeyInput.value.trim();
-      const libraryId = Number(libraryEl.value);
-      if (!apiKey || !libraryId) {
-        setMessage("Save a working API key and choose a library first.", "err");
-        return;
-      }
-      await ensureHostPermission(baseUrl);
-      const client = new BookOrbitClient(baseUrl, apiKey);
-      const { me, missing } = await client.validateKey();
-      if (missing.length) {
-        setMessage(`Missing permissions: ${missing.join(", ")}`, "err");
-        return;
-      }
-      const result = await ensureFanficCustomFields(client, libraryId, me.permissions, me.isSuperuser);
-      const parts = [
-        result.created.length ? `Created: ${result.created.join(", ")}` : "",
-        result.enabled.length ? `Enabled: ${result.enabled.join(", ")}` : "",
-        !result.created.length && !result.enabled.length && !result.warnings.length
-          ? "All fanfic fields already present on this library."
-          : "",
-        ...result.warnings,
-      ].filter(Boolean);
-      setMessage(parts.join(" "), result.warnings.length ? "err" : "ok");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : String(err), "err");
     }

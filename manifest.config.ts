@@ -4,8 +4,8 @@ export default defineManifest({
   manifest_version: 3,
   name: "Send to BookOrbit",
   description:
-    "1-click Send AO3, FanFiction.net, and Wattpad works to BookOrbit. Nest owns detect and Pull.",
-  version: "0.4.0",
+    "1-click Send AO3, FanFiction.net, and Wattpad work URLs to BookOrbit. Nest scrapes and builds EPUBs.",
+  version: "0.5.0",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

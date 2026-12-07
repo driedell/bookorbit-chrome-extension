@@ -114,6 +114,36 @@ export class BookOrbitClient {
     return this.request<UploadCapabilitiesResponse>("/uploads/capabilities");
   }
 
+  /** Nest Import from Link: scrape + EPUB + create/overwrite + Watch prefs. */
+  async importFanficFromLink(
+    libraryId: number,
+    body: {
+      url: string;
+      folderId?: number;
+      enableWatch?: boolean;
+      autoPull?: boolean;
+    },
+  ): Promise<{
+    bookId: number;
+    filename: string;
+    overwritten: boolean;
+    source: string;
+    sourceUrl: string;
+    warnings: string[];
+    fieldsCreated: string[];
+  }> {
+    return this.request(`/libraries/${libraryId}/fanfic-import`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: body.url,
+        ...(body.folderId != null ? { folderId: body.folderId } : {}),
+        enableWatch: body.enableWatch !== false,
+        autoPull: body.autoPull === true,
+      }),
+    });
+  }
+
   async listActiveCustomMetadataFields(): Promise<CustomMetadataFieldSummary[]> {
     return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
   }
