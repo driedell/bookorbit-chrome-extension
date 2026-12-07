@@ -144,6 +144,42 @@ export class BookOrbitClient {
     });
   }
 
+  /**
+   * Browser-assisted FFN import after Nest Cloudflare block.
+   * Posts chapter HTML; Nest builds EPUB (extension does not).
+   */
+  async importFanficAssisted(
+    libraryId: number,
+    body: {
+      url: string;
+      folderId?: number;
+      enableWatch?: boolean;
+      autoPull?: boolean;
+      work: Record<string, unknown>;
+    },
+  ): Promise<{
+    bookId: number;
+    filename: string;
+    overwritten: boolean;
+    source: string;
+    sourceUrl: string;
+    warnings: string[];
+    fieldsCreated: string[];
+    assisted?: boolean;
+  }> {
+    return this.request(`/libraries/${libraryId}/fanfic-import/assisted`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: body.url,
+        ...(body.folderId != null ? { folderId: body.folderId } : {}),
+        enableWatch: body.enableWatch !== false,
+        autoPull: body.autoPull === true,
+        work: body.work,
+      }),
+    });
+  }
+
   async listActiveCustomMetadataFields(): Promise<CustomMetadataFieldSummary[]> {
     return this.request<CustomMetadataFieldSummary[]>("/custom-metadata/fields/active");
   }

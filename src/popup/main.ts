@@ -297,32 +297,66 @@ async function handleSendClick() {
       progressText.textContent = "BookOrbit is importing…";
       barFill.style.width = "20%";
 
-      const result = await sendLinkToBookOrbit({
-        libraryId: destLibraryId,
-        folderId: destFolderId,
-        url,
-        enableFanficWatch,
-        autoPull,
-        onProgress: (stage, detail, percent) => {
-          progressText.textContent = detail || stage;
-          if (typeof percent === "number") {
-            barFill.style.width = `${Math.round(Math.min(100, Math.max(0, percent)))}%`;
-          }
-        },
-      });
+      const tab = await getActiveTab();
+      const onScrapeProgress = (message: { type?: string; stage?: string; detail?: string; percent?: number }) => {
+        if (message?.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
+        if (progressText) progressText.textContent = message.detail || "Fetching chapters…";
+        if (typeof message.percent === "number" && barFill) {
+          barFill.style.width = `${Math.round(40 + Math.min(100, Math.max(0, message.percent)) * 0.3)}%`;
+        }
+      };
+      chrome.runtime.onMessage.addListener(onScrapeProgress);
+
+      let result;
+      try {
+        result = await sendLinkToBookOrbit({
+          libraryId: destLibraryId,
+          folderId: destFolderId,
+          url,
+          enableFanficWatch,
+          autoPull,
+          onProgress: (stage, detail, percent) => {
+            progressText.textContent = detail || stage;
+            if (typeof percent === "number") {
+              barFill.style.width = `${Math.round(Math.min(100, Math.max(0, percent)))}%`;
+            }
+          },
+          scrapeAssistedWork: async () => {
+            const fullRes = await sendToContent<ContentResponse>(tab.id!, {
+              type: "GET_WORK_SNAPSHOT",
+              includeChapterHtml: true,
+            });
+            if (!fullRes.ok || !("snapshot" in fullRes) || !fullRes.snapshot) {
+              throw new Error(!fullRes.ok ? fullRes.error : "Failed to read FFN chapters from this tab");
+            }
+            snapshot = fullRes.snapshot;
+            renderPreview(snapshot);
+            return snapshot;
+          },
+        });
+      } finally {
+        chrome.runtime.onMessage.removeListener(onScrapeProgress);
+      }
 
       barFill.style.width = "100%";
       hide(progressEl);
       if (bookIdEl) bookIdEl.textContent = String(result.bookId);
       const notes = [
         result.overwritten ? "Updated existing book (matched Link URL)." : "",
+        result.assisted ? "Browser-assisted FFN (Nest was blocked by Cloudflare)." : "",
         ...(snapshot?.scrapeWarnings || []),
         ...result.metadataWarnings,
       ].filter(Boolean);
       if (metaWarningsEl) metaWarningsEl.textContent = notes.join(" ") || "";
       show(successEl);
       if (statusEl) {
-        statusEl.textContent = result.overwritten ? "Updated existing book." : "Done.";
+        statusEl.textContent = result.assisted
+          ? result.overwritten
+            ? "Updated (browser-assisted)."
+            : "Done (browser-assisted)."
+          : result.overwritten
+            ? "Updated existing book."
+            : "Done.";
       }
     }
   } catch (err) {
