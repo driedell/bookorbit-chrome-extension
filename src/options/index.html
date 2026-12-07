@@ -94,17 +94,13 @@
           </button>
         </div>
 
-        <h2 class="section-title">Fanfic update checks</h2>
+        <h2 class="section-title">Defaults on Send</h2>
         <p class="hint">
-          Light metadata only (chapter count / updated / words). Does not download chapters or
-          replace EPUBs. Pull update from BookOrbit triggers a full scrape when you want it.
-          Chrome must be running for scheduled checks.
+          Applied when a Link URL is present. The popup can override these per book. BookOrbit Nest
+          owns daily/weekly detect and Pull — use Check for updates / Pull in the BookOrbit UI.
         </p>
         <fieldset class="send-defaults">
-          <legend>Defaults on Send</legend>
-          <p class="hint">
-            Applied when a Link URL is present. The popup can override these per book.
-          </p>
+          <legend>Watch defaults</legend>
           <label class="bo-toggle-row">
             <span class="bo-toggle">
               <input type="checkbox" id="defaultWatch" class="bo-toggle__input" checked />
@@ -120,25 +116,10 @@
             <span class="bo-toggle__label">Automatically pull updates</span>
           </label>
           <p class="hint">
-            Auto-pull requires Watch. When both are on, BookOrbit queues a Pull as soon as an
-            update is reported — no manual Pull click.
+            Auto-pull requires Watch. When both are on, Nest queues a Pull when an update is
+            detected — no Chrome scrape required.
           </p>
         </fieldset>
-        <fieldset class="poll-interval">
-          <legend>Check schedule</legend>
-          <label class="radio">
-            <input type="radio" name="pollInterval" id="pollDaily" value="daily" checked />
-            Daily
-          </label>
-          <label class="radio">
-            <input type="radio" name="pollInterval" id="pollWeekly" value="weekly" />
-            Weekly
-          </label>
-        </fieldset>
-        <div class="row">
-          <button type="button" id="checkNow" class="secondary">Check now</button>
-        </div>
-        <p id="pollStatus" class="hint poll-status" role="status"></p>
       </form>
 
       <p id="message" class="message" role="status"></p>

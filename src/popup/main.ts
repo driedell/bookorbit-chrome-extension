@@ -58,7 +58,6 @@ const metaWarningsEl = el<HTMLElement>("meta-warnings");
 const errorEl = el<HTMLElement>("error");
 const errorText = el<HTMLElement>("error-text");
 const openOptions = el<HTMLButtonElement>("open-options");
-const checkUpdatesBtn = el<HTMLButtonElement>("check-updates");
 
 let snapshot: WorkSnapshot | null = null;
 let seriesSnapshot: SeriesSnapshot | null = null;
@@ -103,65 +102,6 @@ function applyWatchDefaults(watch: boolean, autoPull: boolean) {
   if (watchUpdatesEl) watchUpdatesEl.checked = watch;
   if (autoPullUpdatesEl) autoPullUpdatesEl.checked = watch && autoPull;
   syncAutoPullToggle();
-}
-
-type CheckNowResponse = {
-  ok?: boolean;
-  error?: string;
-  checked?: number;
-  updates?: number;
-  errors?: number;
-  pulls?: number;
-  detail?: string;
-  watchesAvailable?: boolean;
-};
-
-/** Popup status for FANFIC_CHECK_NOW — detect-only; omit pull count. */
-function formatCheckStatusSummary(res: CheckNowResponse): string {
-  const checked = res.checked ?? 0;
-  const updates = res.updates ?? 0;
-  const errors = res.errors ?? 0;
-  const filesLabel = checked === 1 ? "1 file" : `${checked} files`;
-  const updatesLabel =
-    updates === 1 ? "1 update available" : `${updates} updates available`;
-  const errorHint =
-    errors > 0 ? (errors === 1 ? ", 1 error" : `, ${errors} errors`) : "";
-  const detail = res.detail ? ` ${res.detail}` : "";
-  const summary = `Checked ${filesLabel}, ${updatesLabel}${errorHint}.${detail}`;
-  if (updates > 0) {
-    return `${summary}\nRefresh your BookOrbit library to see which books have an update available.`;
-  }
-  return summary;
-}
-
-async function handleCheckUpdatesClick() {
-  if (!checkUpdatesBtn || sendInFlight) return;
-  checkUpdatesBtn.disabled = true;
-  if (statusEl) statusEl.textContent = "Checking watched books (light meta only)…";
-  try {
-    const res = (await chrome.runtime.sendMessage({ type: "FANFIC_CHECK_NOW" })) as
-      | CheckNowResponse
-      | undefined;
-    if (!res?.ok) {
-      const msg = res?.error || "Check for updates failed.";
-      if (statusEl) statusEl.textContent = msg;
-      setError(msg);
-      return;
-    }
-    clearError();
-    if (statusEl) {
-      statusEl.textContent =
-        res.watchesAvailable === false
-          ? "BookOrbit watches API not ready yet — nothing to check."
-          : formatCheckStatusSummary(res);
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (statusEl) statusEl.textContent = msg;
-    setError(msg);
-  } finally {
-    checkUpdatesBtn.disabled = false;
-  }
 }
 
 async function getActiveTab(): Promise<chrome.tabs.Tab> {
@@ -318,7 +258,6 @@ async function handleSendClick() {
 
   sendInFlight = true;
   sendBtn.disabled = true;
-  if (checkUpdatesBtn) checkUpdatesBtn.disabled = true;
   show(progressEl);
   barFill.style.width = "0%";
   progressText.textContent =
@@ -461,7 +400,6 @@ async function handleSendClick() {
     if (sendBtn) sendBtn.disabled = false;
   } finally {
     sendInFlight = false;
-    if (checkUpdatesBtn) checkUpdatesBtn.disabled = false;
     chrome.runtime.onMessage.removeListener(onScrapeProgress);
   }
 }
@@ -476,9 +414,6 @@ async function init() {
     }
 
     on(openOptions, "click", openOptionsPage);
-    on(checkUpdatesBtn, "click", () => {
-      void handleCheckUpdatesClick();
-    });
     on(folderEl, "change", () => {
       void persistSelectedFolder();
     });
@@ -491,9 +426,6 @@ async function init() {
     on(sendBtn, "click", () => {
       void handleSendClick();
     });
-
-    // Contract: drain pending pulls on popup open (fire-and-forget; SW also polls every 1m).
-    void chrome.runtime.sendMessage({ type: "FANFIC_DRAIN_PENDING_PULLS" }).catch(() => undefined);
 
     const tab = await getActiveTab();
     const detected = detectWorkPage(tab.url);

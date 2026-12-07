@@ -4,8 +4,8 @@ export default defineManifest({
   manifest_version: 3,
   name: "Send to BookOrbit",
   description:
-    "Send AO3, FanFiction.net, and Wattpad works to your BookOrbit library as EPUB.",
-  version: "0.3.30",
+    "1-click Send AO3, FanFiction.net, and Wattpad works to BookOrbit. Nest owns detect and Pull.",
+  version: "0.4.0",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -30,7 +30,7 @@ export default defineManifest({
     service_worker: "src/background/service-worker.ts",
     type: "module",
   },
-  permissions: ["storage", "activeTab", "tabs", "alarms", "offscreen"],
+  permissions: ["storage", "activeTab", "tabs", "alarms"],
   host_permissions: [
     "https://archiveofourown.org/*",
     "https://www.fanfiction.net/*",

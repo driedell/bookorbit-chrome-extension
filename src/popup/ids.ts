@@ -26,4 +26,4 @@ export const POPUP_REQUIRED_IDS = [
 ] as const;
 
 /** Optional controls — never assume present; always optional-bind. */
-export const POPUP_OPTIONAL_IDS = ["check-updates", "send-prefs"] as const;
+export const POPUP_OPTIONAL_IDS = ["send-prefs"] as const;
