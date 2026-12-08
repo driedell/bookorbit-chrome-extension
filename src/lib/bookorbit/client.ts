@@ -1,4 +1,8 @@
 import type {
+  FanficDetectClaimBody,
+  FanficDetectClaimResult,
+  FanficDetectCompleteBody,
+  FanficDetectProgressBody,
   FanficPullProgressBody,
   FanficReplaceMeta,
   FanficReplaceResult,
@@ -536,14 +540,16 @@ export class BookOrbitClient {
   }
 
   /**
-   * List fanfic watches. Use `enabled: true` for scheduled light polls;
-   * `pendingPull: true` for Pull queue drain.
+   * List fanfic watches. Use `enabled: true` for Scan / scheduled light-meta;
+   * optional `libraryId` scopes to the library Scan FanFics was clicked in.
+   * `pendingPull: true` remains for legacy Pull drain (hybrid tip does not drain).
    * Returns [] when BookOrbit has not shipped the endpoint yet (404/501).
    */
   async listFanficWatches(opts?: {
     enabled?: boolean;
     updateAvailable?: boolean;
     pendingPull?: boolean;
+    libraryId?: number;
   }): Promise<{ items: FanficWatch[]; available: boolean }> {
     const qs = new URLSearchParams();
     if (opts?.enabled != null) qs.set("enabled", String(opts.enabled));
@@ -551,6 +557,9 @@ export class BookOrbitClient {
       qs.set("updateAvailable", String(opts.updateAvailable));
     if (opts?.pendingPull != null)
       qs.set("pendingPull", String(opts.pendingPull));
+    if (opts?.libraryId != null && Number.isFinite(opts.libraryId)) {
+      qs.set("libraryId", String(opts.libraryId));
+    }
     const query = qs.toString() ? `?${qs.toString()}` : "";
     try {
       const page = await this.request<{ items: FanficWatch[] }>(
@@ -563,6 +572,89 @@ export class BookOrbitClient {
         (err.status === 404 || err.status === 501)
       ) {
         return { items: [], available: false };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * POST /fanfic-detect/claim — Nest deferred light-meta queue.
+   * Soft-fails (available: false) when Nest has not shipped claim yet.
+   */
+  async claimFanficDetect(
+    body: FanficDetectClaimBody = {},
+  ): Promise<{ result: FanficDetectClaimResult | null; available: boolean }> {
+    try {
+      const result = await this.request<FanficDetectClaimResult>(
+        `/fanfic-detect/claim`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      return {
+        result: {
+          items: result?.items ?? [],
+          leaseId: result?.leaseId,
+          claimId: result?.claimId,
+        },
+        available: true,
+      };
+    } catch (err) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
+        return { result: null, available: false };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * POST /fanfic-detect/complete — ack a claimed detect item.
+   * Soft no-op when missing; report-update also acks on Nest.
+   */
+  async completeFanficDetect(body: FanficDetectCompleteBody): Promise<boolean> {
+    try {
+      await this.request(`/fanfic-detect/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return true;
+    } catch (err) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Optional POST /fanfic-detect/progress for library Checking UX.
+   * Soft no-op when Nest has not shipped it.
+   */
+  async reportFanficDetectProgress(
+    body: FanficDetectProgressBody,
+  ): Promise<boolean> {
+    try {
+      await this.request(`/fanfic-detect/progress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return true;
+    } catch (err) {
+      if (
+        err instanceof BookOrbitApiError &&
+        (err.status === 404 || err.status === 501)
+      ) {
+        return false;
       }
       throw err;
     }

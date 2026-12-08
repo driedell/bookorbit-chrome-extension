@@ -1,29 +1,17 @@
-import { ensureHostPermission, loadSettings } from "../lib/bookorbit/settings";
+import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
 import {
   runAssistLightMeta,
   type AssistLightMetaItem,
 } from "../lib/update/assist-light-meta";
+import { syncFanficPollAlarm } from "../lib/update/alarms";
+import { getPollStatus, runClaimPollBackup, runLightPoll } from "../lib/update/poll";
+import {
+  FANFIC_POLL_ALARM,
+  type FanficRuntimeMessage,
+  type PollInterval,
+} from "../lib/update/types";
 
 const EXTENSION_VERSION = chrome.runtime.getManifest().version;
-
-type ThinMessage =
-  | { type: "FANFIC_PING" }
-  | { type: "FANFIC_CHECK_NOW"; bookId?: number }
-  | { type: "FANFIC_DRAIN_PENDING_PULLS"; bookId?: number }
-  | {
-      type: "FANFIC_PULL_UPDATE";
-      bookId: number;
-      linkUrl?: string;
-      libraryId?: number;
-    }
-  | { type: "FANFIC_GET_POLL_STATUS" }
-  | { type: "FANFIC_GET_PULL_PROGRESS"; bookId?: number }
-  | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval?: string }
-  | {
-      type: "FANFIC_ASSIST_LIGHT_META";
-      libraryId?: number;
-      items: AssistLightMetaItem[];
-    };
 
 function isAssistLightMetaItem(value: unknown): value is AssistLightMetaItem {
   if (!value || typeof value !== "object") return false;
@@ -38,13 +26,13 @@ function isAssistLightMetaItem(value: unknown): value is AssistLightMetaItem {
   );
 }
 
-function isFanficMessage(message: unknown): message is ThinMessage {
-  if (!message || typeof message !== "object" || !("type" in message))
-    return false;
+function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
+  if (!message || typeof message !== "object" || !("type" in message)) return false;
   const t = (message as { type: string }).type;
   return (
     t === "FANFIC_PING" ||
     t === "FANFIC_CHECK_NOW" ||
+    t === "FANFIC_SCAN" ||
     t === "FANFIC_DRAIN_PENDING_PULLS" ||
     t === "FANFIC_PULL_UPDATE" ||
     t === "FANFIC_GET_POLL_STATUS" ||
@@ -55,55 +43,101 @@ function isFanficMessage(message: unknown): message is ThinMessage {
 }
 
 /**
- * Phase 3 thin extension: Nest owns detect + Pull.
- * Keep message types for older BookOrbit clients, but return Nest-owns responses (no Chrome scrape/alarms).
- * AO3 Scan assist is the exception: fetch HTML with browser cookies, Nest still parses.
+ * Hybrid tip: extension owns light-meta Scan/detect; Nest owns Pull/EPUB/Import.
+ * FANFIC_SCAN wakes Scan FanFics; FANFIC_PULL_UPDATE stays nestOwnsPull no-op.
  */
 async function handleFanficMessage(
-  message: ThinMessage,
+  message: FanficRuntimeMessage,
 ): Promise<Record<string, unknown>> {
   switch (message.type) {
     case "FANFIC_PING":
       return {
         ok: true,
         version: EXTENSION_VERSION,
-        nestOwnsDetect: true,
+        nestOwnsDetect: false,
         nestOwnsPull: true,
+        scanMessage: "FANFIC_SCAN",
       };
-    case "FANFIC_GET_POLL_STATUS":
+    case "FANFIC_GET_POLL_STATUS": {
+      const settings = await loadSettings();
+      const status = await getPollStatus();
       return {
         ok: true,
-        nestOwnsDetect: true,
-        status: {
-          detail:
-            "BookOrbit Nest owns daily/weekly detect. Use Scan FanFics in the library UI.",
-        },
+        nestOwnsDetect: false,
+        nestOwnsPull: true,
+        pollInterval: settings.pollInterval,
+        status,
       };
+    }
     case "FANFIC_GET_PULL_PROGRESS":
       return { ok: true, nestOwnsPull: true, progress: null };
-    case "FANFIC_SET_POLL_INTERVAL":
+    case "FANFIC_SET_POLL_INTERVAL": {
+      const pollInterval = (
+        message.pollInterval === "weekly" ? "weekly" : "daily"
+      ) as PollInterval;
+      await saveSettings({ pollInterval });
+      await syncFanficPollAlarm({ pollInterval });
       return {
         ok: true,
-        nestOwnsDetect: true,
+        nestOwnsDetect: false,
+        pollInterval,
         detail:
-          "Schedule is configured on the BookOrbit server (Nest detect). Extension alarms are disabled.",
+          "Alarm polls Nest fanfic-detect claim (or watches list) as detect backup. Nest owns Pull.",
       };
-    case "FANFIC_CHECK_NOW":
+    }
+    case "FANFIC_SCAN": {
+      // Accept immediately so BookOrbit UI is not blocked; run light-meta in background.
+      const libraryId =
+        typeof message.libraryId === "number" && Number.isFinite(message.libraryId)
+          ? message.libraryId
+          : undefined;
+      void runLightPoll({ libraryId, preferClaim: true })
+        .then((result) => {
+          console.info("[Send to BookOrbit] FANFIC_SCAN finished", result);
+        })
+        .catch((err) => {
+          console.warn(
+            "[Send to BookOrbit] FANFIC_SCAN failed",
+            err instanceof Error ? err.message : String(err),
+          );
+        });
       return {
-        ok: false,
-        nestOwnsDetect: true,
-        error:
-          "Nest owns detect. Use Scan FanFics in BookOrbit (library header or book Details).",
+        ok: true,
+        accepted: true,
+        nestOwnsDetect: false,
+        nestOwnsPull: true,
+        libraryId,
+        version: EXTENSION_VERSION,
       };
+    }
+    case "FANFIC_CHECK_NOW": {
+      const light = await runLightPoll({
+        bookId: message.bookId,
+        preferClaim: true,
+      });
+      return {
+        ok: true,
+        nestOwnsDetect: false,
+        nestOwnsPull: true,
+        checked: light.checked,
+        updates: light.updates,
+        errors: light.errors,
+        pulls: 0,
+        watchesAvailable: light.watchesAvailable,
+        source: light.source,
+        detail: light.detail,
+      };
+    }
     case "FANFIC_DRAIN_PENDING_PULLS":
     case "FANFIC_PULL_UPDATE":
       return {
         ok: false,
         nestOwnsPull: true,
         error:
-          "Nest owns Pull. Use Pull update in BookOrbit Details; the extension no longer scrapes or drains Pull.",
+          "Nest owns Pull. Use Pull update in BookOrbit Details; the hybrid extension does not scrape or drain Pull.",
       };
     case "FANFIC_ASSIST_LIGHT_META": {
+      // Legacy Nest-first assist path; hybrid Scan prefers FANFIC_SCAN.
       const items = Array.isArray(message.items)
         ? message.items.filter(isAssistLightMetaItem)
         : [];
@@ -114,13 +148,9 @@ async function handleFanficMessage(
             "FANFIC_ASSIST_LIGHT_META requires AO3 items with bookId + sourceUrl",
         };
       }
-      // Accept immediately; process sequentially in the background.
       void runAssistLightMeta({ libraryId: message.libraryId, items })
         .then((result) => {
-          console.info(
-            "[Send to BookOrbit] assist light-meta finished",
-            result,
-          );
+          console.info("[Send to BookOrbit] assist light-meta finished", result);
         })
         .catch((err) => {
           console.warn(
@@ -144,14 +174,30 @@ chrome.runtime.onInstalled.addListener(() => {
   console.info(
     "[Send to BookOrbit] installed",
     EXTENSION_VERSION,
-    "(thin: Nest owns detect/Pull; AO3 Scan assist)",
+    "(hybrid: extension light-meta Scan; Nest Pull)",
   );
-  // Clear legacy poll / pending-pull alarms from older builds.
-  void chrome.alarms.clearAll().catch(() => undefined);
+  void chrome.alarms.clear(FANFIC_POLL_ALARM).catch(() => undefined);
+  void syncFanficPollAlarm().catch((err) =>
+    console.warn("[Send to BookOrbit] alarm setup failed", err),
+  );
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void chrome.alarms.clearAll().catch(() => undefined);
+  void syncFanficPollAlarm().catch((err) =>
+    console.warn("[Send to BookOrbit] alarm setup failed", err),
+  );
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === FANFIC_POLL_ALARM) {
+    // Backup wake: claim Nest detect queue (or watches list). Not a second SoT schedule.
+    void runClaimPollBackup().catch((err) =>
+      console.warn(
+        "[Send to BookOrbit] claim poll backup failed",
+        err instanceof Error ? err.message : String(err),
+      ),
+    );
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -189,24 +235,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 /** BookOrbit web app → extension (externally_connectable origins). */
-chrome.runtime.onMessageExternal.addListener(
-  (message, _sender, sendResponse) => {
-    if (!isFanficMessage(message)) {
-      sendResponse({ ok: false, error: "Unsupported external message" });
-      return false;
+chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
+  if (!isFanficMessage(message)) {
+    sendResponse({ ok: false, error: "Unsupported external message" });
+    return false;
+  }
+  void (async () => {
+    try {
+      sendResponse(await handleFanficMessage(message));
+    } catch (err) {
+      sendResponse({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
-    void (async () => {
-      try {
-        sendResponse(await handleFanficMessage(message));
-      } catch (err) {
-        sendResponse({
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    })();
-    return true;
-  },
-);
+  })();
+  return true;
+});
 
-void chrome.alarms.clearAll().catch(() => undefined);
+void syncFanficPollAlarm().catch(() => undefined);

@@ -1,8 +1,8 @@
 {
   "name": "send-to-bookorbit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
-  "description": "Chrome MV3 extension: 1-click Send to BookOrbit Nest Import; FFN/AO3 browser-assist",
+  "description": "Chrome MV3 extension: Nest Import Send + extension-owned Scan light-meta (hybrid)",
   "type": "module",
   "scripts": {
     "dev": "vite",

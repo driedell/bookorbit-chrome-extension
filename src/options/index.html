@@ -12,8 +12,9 @@
         <p class="eyebrow">Send to BookOrbit</p>
         <h1>Options</h1>
         <p class="lede">
-          Connect with a BookOrbit write API key and set Send defaults. Nest scrapes and builds the
-          EPUB — this extension only sends the work URL.
+          Connect with a BookOrbit write API key. This extension owns
+          <strong>Scan FanFics</strong> light-meta (browser cookies) and 1-click Send.
+          Nest owns Pull, EPUB assembly, and Import from Link.
         </p>
       </header>
 
@@ -32,19 +33,25 @@
       </section>
 
       <section class="card guidance" aria-labelledby="key-guide-title">
-        <h2 id="key-guide-title">API key setup</h2>
+        <h2 id="key-guide-title">API key + remote base URL</h2>
         <p>
           In BookOrbit open <strong>Settings → API keys → Create API key</strong>. Use
           <strong>Write access</strong> (not read-only).
         </p>
         <ul>
-          <li><strong>Upload books</strong> — required for Nest Import from Link</li>
+          <li><strong>Upload books</strong> — required for Nest Import from Link / Send</li>
           <li><strong>Edit metadata</strong> — required so Nest can set title, series, Link, tags</li>
           <li>
             <strong>Manage libraries</strong> (recommended) — lets BookOrbit auto-create fanfic
             custom fields on import
           </li>
         </ul>
+        <p class="tip">
+          <strong>Base URL</strong> may be local (<code>http://127.0.0.1:3001</code>) or a
+          <strong>public tunnel / VPS HTTPS URL</strong> pointing at Nest. Auth is the pasted API
+          key. Browser and Nest need not be co-located — same-machine is only required when the
+          base URL is localhost (a remote browser cannot reach your loopback).
+        </p>
         <p class="tip">
           <strong>Scope the key</strong> to only the library you want fanfics uploaded to (for
           example FanFics). Under library access choose <strong>Only some libraries</strong> and
@@ -59,10 +66,14 @@
           <input
             id="baseUrl"
             type="url"
-            placeholder="http://127.0.0.1:3001"
+            placeholder="http://127.0.0.1:3001 or https://your-tunnel.example"
             autocomplete="off"
           />
         </label>
+        <p class="hint">
+          Localhost for test stack, or Cloudflare tunnel / VPS public URL for remote Nest. Save &amp;
+          Test connection to grant host permission for that origin.
+        </p>
         <label>
           API key
           <input
@@ -92,8 +103,9 @@
 
         <h2 class="section-title">Defaults on Send</h2>
         <p class="hint">
-          Applied when you Send a work URL. The popup can override these per send. BookOrbit Nest
-          owns detect, Pull, and fanfic custom fields.
+          Applied when you Send a work URL. The popup can override these per send.
+          <strong>Scan FanFics</strong> light-meta runs in this extension; Nest owns Pull after an
+          update is reported.
         </p>
         <fieldset class="send-defaults">
           <legend>Watch defaults</legend>
@@ -112,8 +124,8 @@
             <span class="bo-toggle__label">Automatically pull updates</span>
           </label>
           <p class="hint">
-            Auto-pull requires Watch. When both are on, Nest queues a Pull when an update is
-            detected.
+            Auto-pull requires Watch. When both are on, Nest queues a Pull after this extension
+            reports an advance via report-update — the extension does not scrape chapters for Pull.
           </p>
         </fieldset>
       </form>

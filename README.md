@@ -1,33 +1,31 @@
 # Send to BookOrbit
 
-Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, and **Wattpad** to your BookOrbit library as an EPUB (chapter markers / TOC included).
+Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, and **Wattpad** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
+
+## Hybrid ownership (0.8.x)
+
+| Concern | Owner |
+| --- | --- |
+| **Scan FanFics** / light-meta detect (chapter count) | **This extension** (browser cookies) |
+| 1-click **Send** (URL → Nest Import) | Extension → Nest import APIs |
+| **Pull** / auto-pull / EPUB assembly | **Nest** (`nestOwnsPull`) |
+| Import from Link + Watch checkbox | Nest (Upload modal) |
+
+Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` optional). The extension claims detect work when Nest ships `POST /fanfic-detect/claim`, otherwise loads `GET /fanfic-watches?enabled=true&libraryId=…`, runs offscreen light-meta, and `POST`s `report-update` (optional `complete` / `progress`).
 
 ## Features
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
-- Options: base URL, API key guidance, default **library**, Ensure fanfic fields; popup picks **folder** (remembered)
-- Nest owns detect + Pull in the thin build. **Scan FanFics** may wake `FANFIC_ASSIST_LIGHT_META` so the extension fetches AO3 `/navigate` HTML with browser cookies when Nest hits 429/timeout; Nest still parses chapter count. FFN Send can browser-assist past Cloudflare (chapter HTML → Nest EPUB).
+- Options: base URL (localhost **or** tunnel/VPS), API key, default library, Watch/auto-pull Send defaults
+- Nest Import Send; FFN Cloudflare browser-assist on Send when Nest needs chapter HTML
+- Legacy `FANFIC_ASSIST_LIGHT_META` still accepted (Nest-first AO3 assist); hybrid Scan prefers `FANFIC_SCAN`
 - Validates the key with `GET /api/v1/auth/me`
-- Site adapters scrape a shared `WorkSnapshot` (metadata + chapter HTML); AO3 series pages send every work
-- Builds an EPUB locally (EPUB3 nav + NCX TOC)
-- Uploads via library multipart or chunked upload
-- PATCHes metadata, including the canonical work URL into a custom **Link** field
-- If a book in the target library already has that Link URL, **overwrites** it instead of duplicating
-- Auto-creates/enables fanfic custom fields (Link, Warnings, Rating, Relationships, Characters, Categories, Complete) when the key has `manage_libraries`; fandoms→genres, freeform→tags
-- Popup uses Options library default + remembered folder; success shows `bookId` only
-- Wattpad login walls / rate limits soft-fail with clear popup warnings
 
 ## Prerequisites
 
-1. A running BookOrbit instance you can reach from Chrome (e.g. `http://localhost:3000`).
-2. A **write** API key (BookOrbit → Create API key) with:
-   - **Upload books** (`library_upload`)
-   - **Edit metadata** (`library_edit_metadata`)
-   - **Delete books** (`library_delete_books`) — required to overwrite by Link
-   - **Manage libraries** (`manage_libraries`) — optional; enables auto-create of fanfic custom fields
-3. Prefer scoping the key to your fanfic library (e.g. FanFics).
-
-Custom fields auto-created when Manage libraries is present: **Link** (url); **Warnings**, **Rating**, **Relationships**, **Characters**, **Categories** (text); **Complete** (checkbox). Fandoms → built-in **genres**; freeform/additional → built-in **tags**. Otherwise create the custom fields in BookOrbit.
+1. A BookOrbit Nest you can reach from Chrome — localhost **or** a public tunnel/VPS URL.
+2. A **write** API key with Upload books + Edit metadata (Manage libraries recommended).
+3. Prefer scoping the key to your fanfic library.
 
 ## Develop / build
 
@@ -50,59 +48,28 @@ npm run typecheck
 2. Chrome → `chrome://extensions` → enable **Developer mode**
 3. **Load unpacked** → select this repo’s `dist` folder
 4. Open the extension **Options**
-5. Set base URL (default `http://localhost:3000`) and paste your `bok_…` key
-6. Click **Test connection**, choose default library, optionally **Ensure fanfic fields**
-7. Open a supported work (or AO3 series) page
-8. Click the extension icon → pick folder if needed → **Send to BookOrbit**
-9. Success shows `bookId: <n>` — open that book in BookOrbit yourself
+5. Set base URL (`http://127.0.0.1:3001` or `https://your-tunnel…`) and paste your `bok_…` key
+6. Click **Test connection**, choose default library
+7. Open a supported work page → **Send**, or use BookOrbit library **Scan FanFics**
 
-## Supported sites
+## Remote base URL
 
-### Archive of Our Own
-
-- URL: `https://archiveofourown.org/works/{id}` (chapter URLs also work)
-- Prefers full-work fetch (`?view_full_work=true`); falls back to per-chapter
-- Chapter bodies come from each `div.chapter[id^=chapter-]` article (`div.userstuff[role=article]`), not nested `.chapter.preface` summaries
-- Per-chapter AO3 summaries (when present) are placed in the EPUB between the chapter title and the story body, labeled **Summary:** (chapter 1 falls back to the work-level summary when AO3 omits a chapter preface summary)
-- Chapter start notes go after the summary; end notes go after the story body, labeled **Notes:**
-
-### FanFiction.net
-
-- URL: `https://www.fanfiction.net/s/{id}/…` or `https://m.fanfiction.net/s/{id}/…`
-- Reads `#profile_top` metadata and `#chap_select` chapters; body from `#storytext`
-- Smoke: open a public multi-chapter story, confirm title/author/chapter count in the popup, Send, check `bookId`
-
-### Wattpad
-
-- URL: `https://www.wattpad.com/story/{id}` (preferred) or a part page `https://www.wattpad.com/{partId}-…`
-- Uses Wattpad JSON APIs when available; DOM fallback otherwise
-- **Login walls / mature locks:** log into Wattpad in the same browser profile, then retry. The popup shows scrape warnings; if some parts load, Send builds a partial EPUB and notes how many parts were included
-- **Rate limits:** fetch stops early with a clear warning — wait and retry
-- Smoke: open a public story while logged in, Send a short work first
-
-## Test against localhost:3000
-
-1. Start BookOrbit locally on `http://localhost:3000`.
-2. Create an API key with `library_upload` + `library_edit_metadata`.
-3. Ensure a library allows `epub`, and create/enable the **Link** custom field.
-4. Load the unpacked extension, save Options, Test connection.
-5. Send one short work per site (AO3, FFN, Wattpad) and confirm title/authors/summary/Link URL.
-
-Without BookOrbit running, you can still build (`npm run build`), unit-test (`npm test`), and open Options/popup UI.
+- Options **BookOrbit base URL** may be `http://127.0.0.1:3001` / localhost, **or** a Cloudflare tunnel / VPS public HTTPS URL.
+- Auth remains the pasted API key.
+- Browser and Nest **need not be co-located**. Same-machine is only required when the configured base URL is localhost.
 
 ## Permissions
 
 - `storage` — settings + last library/folder
-- `activeTab` / `tabs` — talk to the active fanfic tab; Pull uses a background tab only as fallback (AO3 prefers offscreen)
-- `alarms` — Daily/Weekly light update checks + 1-minute pending-Pull drain
-- `offscreen` — light meta + quiet AO3 Pull scrape without a visible tab
+- `activeTab` / `tabs` — talk to the active fanfic tab
+- `alarms` — Daily/Weekly Nest claim-backup detect wakes (not Pull drain)
+- `offscreen` — light-meta HTML/JSON parse without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_ASSIST_LIGHT_META` (AO3 Scan assist), plus legacy Pull wake message types.
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` (+ legacy assist/Pull wake types)
 
-## Out of scope
+## Out of scope (hybrid product path)
 
-- BookOrbit watches / inbox / in-place replace server APIs (extension stubs + contract)
-- Auto-push EPUB on detect (Pull is manual)
-- Changes to the BookOrbit server app (separate repo)
+- Local MV3 EPUB builder / pending-Pull drain as product Pull SoT (emergency full tip only)
+- Nest-first happy-path Scan (extension owns light-meta)
 - Chrome Web Store packaging

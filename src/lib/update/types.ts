@@ -140,21 +140,69 @@ export interface PollRunSummary {
   detail?: string;
 }
 
+/**
+ * Body for POST /fanfic-detect/claim (Nest deferred detect queue).
+ * Nest may lag; client treats 404/501 as unavailable and falls back to watches list.
+ */
+export interface FanficDetectClaimBody {
+  libraryId?: number;
+  limit?: number;
+}
+
+/** Response for POST /fanfic-detect/claim */
+export interface FanficDetectClaimResult {
+  items: FanficWatch[];
+  /** Lease / claim batch id when Nest queues detect work. */
+  leaseId?: string;
+  claimId?: string;
+}
+
+/** Body for POST /fanfic-detect/complete (optional; report-update also acks). */
+export interface FanficDetectCompleteBody {
+  bookId: number;
+  leaseId?: string;
+  claimId?: string;
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Optional progress while Scan runs (Nest library Checking badges).
+ * Soft-fails when Nest has not shipped the endpoint.
+ */
+export interface FanficDetectProgressBody {
+  libraryId?: number;
+  running: boolean;
+  checked?: number;
+  total?: number;
+  pendingBookIds?: number[];
+  detail?: string;
+}
+
 /** Runtime messages for Options ↔ SW and BookOrbit ↔ extension. */
 export type FanficRuntimeMessage =
   | { type: "FANFIC_PING" }
   | { type: "FANFIC_CHECK_NOW"; bookId?: number }
-  /** Optional bookId = book-scoped drain (wake-on-click fallback). */
+  /**
+   * Library Scan FanFics wake (externally_connectable).
+   * Nest / BookOrbit client send this; extension owns light-meta.
+   */
+  | { type: "FANFIC_SCAN"; libraryId?: number }
+  /** Optional bookId = book-scoped drain (legacy; hybrid no-ops Pull). */
   | { type: "FANFIC_DRAIN_PENDING_PULLS"; bookId?: number }
   /**
-   * Wake quiet Pull for one book. BookOrbit Details may send only `bookId`
-   * after requestPull; linkUrl/libraryId are optional when the extension can
-   * resolve them from GET fanfic-watch / pendingPull queue.
+   * Wake quiet Pull for one book. Hybrid tip: nestOwnsPull — no-op.
    */
   | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl?: string; libraryId?: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
   | { type: "FANFIC_GET_PULL_PROGRESS"; bookId?: number }
-  | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval };
+  | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval }
+  /** Legacy Nest-first AO3 assist (optional; hybrid Scan uses FANFIC_SCAN). */
+  | {
+      type: "FANFIC_ASSIST_LIGHT_META";
+      libraryId?: number;
+      items: Array<{ bookId: number; sourceUrl: string; site: "ao3" }>;
+    };
 
 /** Light meta poll cadence (Daily / Weekly). */
 export const FANFIC_POLL_ALARM = "fanfic-update-poll";
