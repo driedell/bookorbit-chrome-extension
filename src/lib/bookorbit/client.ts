@@ -476,7 +476,7 @@ export class BookOrbitClient {
   /**
    * List fanfic watches. Use `enabled: true` for Scan / scheduled light-meta;
    * optional `libraryId` scopes to the library Scan FanFics was clicked in.
-   * `pendingPull: true` remains for legacy Pull drain (hybrid tip does not drain).
+   * `pendingPull: true` lists watches with pullRequestedAt set (extension drain / FANFIC_PULL_WAKE).
    * Returns [] when BookOrbit has not shipped the endpoint yet (404/501).
    */
   async listFanficWatches(opts?: {

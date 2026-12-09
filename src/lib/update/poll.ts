@@ -164,9 +164,10 @@ async function processWatchBatch(
 
 /**
  * Light-meta Scan / detect across BookOrbit watches.
- * Hybrid: extension owns detect (cookies); Nest owns Pull/EPUB — never drains Pulls.
+ * Hybrid: extension owns detect (cookies) and Pull EPUB; Nest owns watches / report-update enqueue.
  * Flow: claim batches until empty → light-meta → report-update (+ optional complete / progress).
  * Falls back to watches list once when claim API is unavailable.
+ * Callers that may auto-queue Pull (FANFIC_SCAN / FANFIC_CHECK_NOW) should drain pending pulls after.
  */
 export async function runLightPoll(opts?: {
   bookId?: number;

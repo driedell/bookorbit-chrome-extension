@@ -88,8 +88,14 @@ async function handleFanficMessage(
           ? message.libraryId
           : undefined;
       void runLightPoll({ libraryId, preferClaim: true })
-        .then((result) => {
-          console.info("[Send to BookOrbit] FANFIC_SCAN finished", result);
+        .then(async (result) => {
+          // report-update may auto-queue pullRequestedAt; drain without waiting for the 1m alarm.
+          const pulls = await drainPendingPulls();
+          console.info("[Send to BookOrbit] FANFIC_SCAN finished", {
+            ...result,
+            pulls: pulls.pulls,
+            pullErrors: pulls.errors,
+          });
         })
         .catch((err) => {
           console.warn(
