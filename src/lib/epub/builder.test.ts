@@ -1,3 +1,4 @@
+/** @vitest-environment happy-dom */
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import type { WorkSnapshot } from "../sites/types";
@@ -138,5 +139,48 @@ describe("buildEpub", () => {
     const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
     const opf = await zip.file("OEBPS/content.opf")!.async("string");
     expect(opf).not.toContain("calibre:series");
+  });
+
+  it("embeds chapter/author-note images into the package (not hotlinked)", async () => {
+    const png = Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("cdn.example.com/art.png")) {
+        return new Response(png, {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const result = await buildEpub({
+        ...sampleWork,
+        chapters: [
+          {
+            index: 1,
+            title: "One",
+            url: "https://www.royalroad.com/fiction/1/x/chapter/1/one",
+            html: "<p>Body text.</p>",
+            notesAfterHtml:
+              '<p>Note</p><img src="https://cdn.example.com/art.png" alt="art"/>',
+          },
+        ],
+      });
+      const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+      const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
+      expect(ch1).toContain('src="../images/ch-0001-01.png"');
+      expect(ch1).not.toContain("cdn.example.com");
+      expect(zip.file("OEBPS/images/ch-0001-01.png")).toBeTruthy();
+      const opf = await zip.file("OEBPS/content.opf")!.async("string");
+      expect(opf).toContain('href="images/ch-0001-01.png"');
+      expect(opf).toContain('media-type="image/png"');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

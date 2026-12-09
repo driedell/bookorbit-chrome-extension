@@ -2,6 +2,10 @@ import JSZip from "jszip";
 import { sanitizeSeriesIndex } from "../bookorbit/metadata";
 import type { WorkSnapshot } from "../sites/types";
 import { ensureNumberedChapterTitle } from "./chapter-title";
+import {
+  rewriteHtmlImagesForEpub,
+  type EpubEmbeddedImage,
+} from "./images";
 import { escapeXml, sanitizeFilename, sanitizeHtmlToXhtml } from "./sanitize";
 
 export interface EpubBuildResult {
@@ -124,7 +128,12 @@ function buildSeriesMeta(work: WorkSnapshot): string {
   );
 }
 
-function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string {
+function buildOpf(
+  work: WorkSnapshot,
+  bookId: string,
+  hasCover: boolean,
+  embeddedImages: EpubEmbeddedImage[],
+): string {
   const creators = (work.authors.length ? work.authors : ["Unknown"])
     .map((a) => `    <dc:creator>${escapeXml(a)}</dc:creator>`)
     .join("\n");
@@ -143,6 +152,13 @@ function buildOpf(work: WorkSnapshot, bookId: string, hasCover: boolean): string
   const coverItem = hasCover
     ? `    <item id="cover-image" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>\n`
     : "";
+  const imageItems = embeddedImages
+    .map(
+      (img) =>
+        `    <item id="${escapeXml(img.id)}" href="${escapeXml(img.href)}" media-type="${escapeXml(img.mediaType)}"/>`,
+    )
+    .join("\n");
+  const imageBlock = imageItems ? `${imageItems}\n` : "";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="3.0" xml:lang="${language}">
@@ -157,7 +173,7 @@ ${description}${source}${seriesMeta}${coverMeta}    <meta property="dcterms:modi
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
     <item id="css" href="styles/stylesheet.css" media-type="text/css"/>
-${coverItem}${manifestChapters}
+${coverItem}${imageBlock}${manifestChapters}
   </manifest>
   <spine toc="ncx">
 ${spine}
@@ -188,6 +204,8 @@ h1 { font-size: 1.4em; margin-bottom: 0.8em; }
 .preface-label { margin: 0 0 0.4em; font-style: normal; }
 .chapter-summary p,
 .chapter-notes p { margin: 0.4em 0; }
+.chapter-notes img,
+img { max-width: 100%; height: auto; }
 p { margin: 0.6em 0; }
 `;
 
@@ -231,24 +249,93 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
   const oebps = zip.folder("OEBPS");
   if (!oebps) throw new Error("Failed to create OEBPS folder");
 
-  oebps.file("content.opf", buildOpf(work, bookId, Boolean(coverBytes)));
+  const embeddedImages: EpubEmbeddedImage[] = [];
+  const imageCache = new Map<string, EpubEmbeddedImage | null>();
+  const rewrittenChapters: Array<{
+    index: number;
+    html: string;
+    summaryHtml?: string;
+    notesBeforeHtml?: string;
+    notesAfterHtml?: string;
+  }> = [];
+
+  for (const ch of work.chapters) {
+    const counter = { n: 0 };
+    const base = ch.url || work.sourceUrl;
+    const html = await rewriteHtmlImagesForEpub(
+      ch.html || "",
+      base,
+      ch.index,
+      counter,
+      embeddedImages,
+      imageCache,
+    );
+    const summaryHtml = ch.summaryHtml
+      ? await rewriteHtmlImagesForEpub(
+          ch.summaryHtml,
+          base,
+          ch.index,
+          counter,
+          embeddedImages,
+          imageCache,
+        )
+      : undefined;
+    const notesBeforeHtml = ch.notesBeforeHtml
+      ? await rewriteHtmlImagesForEpub(
+          ch.notesBeforeHtml,
+          base,
+          ch.index,
+          counter,
+          embeddedImages,
+          imageCache,
+        )
+      : undefined;
+    const notesAfterHtml = ch.notesAfterHtml
+      ? await rewriteHtmlImagesForEpub(
+          ch.notesAfterHtml,
+          base,
+          ch.index,
+          counter,
+          embeddedImages,
+          imageCache,
+        )
+      : undefined;
+    rewrittenChapters.push({
+      index: ch.index,
+      html,
+      summaryHtml,
+      notesBeforeHtml,
+      notesAfterHtml,
+    });
+  }
+
+  oebps.file(
+    "content.opf",
+    buildOpf(work, bookId, Boolean(coverBytes), embeddedImages),
+  );
   oebps.file("nav.xhtml", buildNav(work));
   oebps.file("toc.ncx", buildNcx(work, bookId));
   oebps.folder("styles")?.file("stylesheet.css", STYLESHEET);
 
+  const imagesFolder = oebps.folder("images");
   if (coverBytes) {
-    oebps.folder("images")?.file("cover.jpg", coverBytes);
+    imagesFolder?.file("cover.jpg", coverBytes);
+  }
+  for (const img of embeddedImages) {
+    const name = img.href.replace(/^images\//, "");
+    imagesFolder?.file(name, img.bytes);
   }
 
   for (const ch of work.chapters) {
+    const rewritten = rewrittenChapters.find((r) => r.index === ch.index)!;
     oebps.file(
       chapterFilename(ch.index),
       buildChapterXhtml(
         displayChapterTitle(ch),
-        ch.html || "",
-        ch.summaryHtml,
-        ch.notesBeforeHtml,
-        ch.notesAfterHtml,
+        rewritten.html,
+        rewritten.summaryHtml,
+        rewritten.notesBeforeHtml,
+        rewritten.notesAfterHtml,
       ),
     );
   }

@@ -62,10 +62,109 @@ export function isCloudflareChallengeHtml(html: string): boolean {
 }
 
 export function chapterBodyFromDocument(doc: Document): string {
-  const el = doc.querySelector(
+  return extractRoyalRoadChapterParts(doc).bodyHtml;
+}
+
+export type RoyalRoadChapterParts = {
+  /** Story body only (author-note portlets removed). */
+  bodyHtml: string;
+  /** Author notes that appear before the chapter body. */
+  notesBeforeHtml: string;
+  /** Author notes that appear after the chapter body (typical for end-of-chapter images). */
+  notesAfterHtml: string;
+};
+
+function isAuthorNotePortlet(el: Element): boolean {
+  return (
+    el.classList.contains("author-note-portlet") ||
+    (el.classList.contains("portlet") &&
+      el.classList.contains("author-note-portlet"))
+  );
+}
+
+/** Prefer the note body; fall back to the whole portlet when markup differs. */
+function authorNoteBodyHtml(portlet: Element): string {
+  const body =
+    portlet.querySelector(".portlet-body.author-note") ||
+    portlet.querySelector(".author-note") ||
+    portlet.querySelector(".portlet-body");
+  return (body?.innerHTML || portlet.innerHTML || "").trim();
+}
+
+/**
+ * Nested note is "before" when only other author-note portlets precede it
+ * among the chapter-content element's children.
+ */
+function isNestedNoteBeforeStory(content: Element, portlet: Element): boolean {
+  for (const child of Array.from(content.children)) {
+    if (child === portlet || child.contains(portlet)) return true;
+    if (isAuthorNotePortlet(child)) continue;
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Split Royal Road chapter page into story body + author notes.
+ * Live pages keep `.author-note-portlet` as siblings of `.chapter-content`;
+ * some mirrors nest notes inside the content div — both are handled.
+ */
+export function extractRoyalRoadChapterParts(
+  doc: Document,
+): RoyalRoadChapterParts {
+  const content = doc.querySelector(
     ".chapter-content, .chapter-inner.chapter-content",
   );
-  return el?.innerHTML?.trim() || "";
+  if (!content) {
+    return { bodyHtml: "", notesBeforeHtml: "", notesAfterHtml: "" };
+  }
+
+  const parent = content.parentElement;
+  const portlets = Array.from(
+    doc.querySelectorAll(".author-note-portlet"),
+  ).filter((el) => {
+    if (content.contains(el)) return true;
+    return parent != null && parent.contains(el) && !content.contains(el);
+  });
+
+  const before: string[] = [];
+  const after: string[] = [];
+
+  for (const portlet of portlets) {
+    const html = authorNoteBodyHtml(portlet);
+    if (!html) continue;
+
+    if (content.contains(portlet)) {
+      if (isNestedNoteBeforeStory(content, portlet)) before.push(html);
+      else after.push(html);
+      continue;
+    }
+
+    // DOM Node constants (avoid Node global — missing in some test envs).
+    const FOLLOWING = 4;
+    const PRECEDING = 2;
+    const pos = content.compareDocumentPosition(portlet);
+    if (pos & FOLLOWING) {
+      // portlet is after chapter-content in document order
+      after.push(html);
+    } else if (pos & PRECEDING) {
+      before.push(html);
+    } else {
+      after.push(html);
+    }
+  }
+
+  const clone = content.cloneNode(true) as Element;
+  clone
+    .querySelectorAll(".author-note-portlet")
+    .forEach((n) => n.remove());
+  const bodyHtml = clone.innerHTML.trim();
+
+  return {
+    bodyHtml,
+    notesBeforeHtml: before.join("\n").trim(),
+    notesAfterHtml: after.join("\n").trim(),
+  };
 }
 
 export function isSubstantialChapterHtml(html: string): boolean {

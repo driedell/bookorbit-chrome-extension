@@ -12,8 +12,8 @@ import {
 } from "../ffn/fetch-polite";
 import {
   absoluteRoyalRoadUrl,
-  chapterBodyFromDocument,
   descriptionTextFromDocument,
+  extractRoyalRoadChapterParts,
   fictionStatusComplete,
   fictionTagsFromDocument,
   firstChapterDate,
@@ -158,7 +158,13 @@ export async function scrapeWorkMetadataAsync(): Promise<WorkSnapshot> {
   return metadataFromFictionDocument(doc, externalId);
 }
 
-async function fetchChapterHtml(url: string): Promise<string> {
+type ChapterFetchResult = {
+  html: string;
+  notesBeforeHtml?: string;
+  notesAfterHtml?: string;
+};
+
+async function fetchChapterHtml(url: string): Promise<ChapterFetchResult> {
   const res = await fetch(url, { credentials: "include" });
   const html = await res.text();
   if (isCloudflareChallengeHtml(html)) {
@@ -175,18 +181,22 @@ async function fetchChapterHtml(url: string): Promise<string> {
     err.code = "CLOUDFLARE";
     throw err;
   }
-  const body = chapterBodyFromDocument(doc);
-  if (!isSubstantialChapterHtml(body)) {
+  const parts = extractRoyalRoadChapterParts(doc);
+  if (!isSubstantialChapterHtml(parts.bodyHtml)) {
     throw new Error("empty chapter HTML");
   }
-  return body;
+  return {
+    html: parts.bodyHtml,
+    notesBeforeHtml: parts.notesBeforeHtml || undefined,
+    notesAfterHtml: parts.notesAfterHtml || undefined,
+  };
 }
 
 async function fetchChapterWithRetry(
   url: string,
   chapterNum: number,
   onWait?: (detail: string) => void,
-): Promise<string> {
+): Promise<ChapterFetchResult> {
   let lastError: Error | undefined;
   for (let attempt = 1; attempt <= FFN_CHAPTER_ATTEMPTS; attempt++) {
     try {
@@ -231,15 +241,23 @@ export async function scrapeWorkWithChapters(
 
     if (!useTabs) {
       try {
-        const html = await fetchChapterWithRetry(ch.url, ch.index, (detail) =>
-          onProgress?.(
-            detail,
-            Math.max(1, Math.round((i / total) * 90)),
-            i,
-            total,
-          ),
+        const fetched = await fetchChapterWithRetry(
+          ch.url,
+          ch.index,
+          (detail) =>
+            onProgress?.(
+              detail,
+              Math.max(1, Math.round((i / total) * 90)),
+              i,
+              total,
+            ),
         );
-        filled.push({ ...ch, html });
+        filled.push({
+          ...ch,
+          html: fetched.html,
+          notesBeforeHtml: fetched.notesBeforeHtml,
+          notesAfterHtml: fetched.notesAfterHtml,
+        });
         onProgress?.(
           chapterProgressDetail(i + 1, total, ch.title),
           Math.round(((i + 1) / total) * 90),
@@ -304,17 +322,27 @@ export async function scrapeWorkWithChapters(
 }
 
 /** Chapter-page helper for background-tab scrape. */
-export function scrapeCurrentChapterBody(): { title: string; html: string } {
+export function scrapeCurrentChapterBody(): {
+  title: string;
+  html: string;
+  notesBeforeHtml?: string;
+  notesAfterHtml?: string;
+} {
   if (isCloudflareChallengeHtml(document.documentElement.outerHTML)) {
     throw new Error("cloudflare");
   }
-  const html = chapterBodyFromDocument(document);
-  if (!isSubstantialChapterHtml(html)) {
+  const parts = extractRoyalRoadChapterParts(document);
+  if (!isSubstantialChapterHtml(parts.bodyHtml)) {
     throw new Error("Chapter body not found on this page.");
   }
   const title =
     textContent(document.querySelector("h1")) ||
     textContent(document.querySelector("title")).replace(/\s*-.*$/, "") ||
     "Chapter";
-  return { title, html };
+  return {
+    title,
+    html: parts.bodyHtml,
+    notesBeforeHtml: parts.notesBeforeHtml || undefined,
+    notesAfterHtml: parts.notesAfterHtml || undefined,
+  };
 }

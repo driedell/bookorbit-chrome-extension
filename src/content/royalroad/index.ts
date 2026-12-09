@@ -30,7 +30,15 @@ chrome.runtime.onMessage.addListener(
         const body = scrapeCurrentChapterBody();
         sendResponse({ ok: true, chapter: body } satisfies
           | ContentResponse
-          | { ok: true; chapter: { title: string; html: string } });
+          | {
+              ok: true;
+              chapter: {
+                title: string;
+                html: string;
+                notesBeforeHtml?: string;
+                notesAfterHtml?: string;
+              };
+            });
       } catch (err) {
         sendResponse({
           ok: false,

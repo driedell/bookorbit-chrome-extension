@@ -8,6 +8,13 @@ import {
 const CHAPTER_LOAD_TIMEOUT_MS = 90_000;
 const CF_POLL_MS = 500;
 
+type ChapterBodyResult = {
+  title: string;
+  html: string;
+  notesBeforeHtml?: string;
+  notesAfterHtml?: string;
+};
+
 function sleepMs(ms: number): Promise<void> {
   return sleep(ms);
 }
@@ -42,10 +49,90 @@ async function waitTabComplete(
   });
 }
 
+/** Inline DOM extract for scripting.executeScript fallback (no module imports). */
+function extractChapterPartsInPage(): {
+  cf: boolean;
+  title?: string;
+  html?: string;
+  notesBeforeHtml?: string;
+  notesAfterHtml?: string;
+} {
+  const pageHtml = document.documentElement?.outerHTML || "";
+  if (/Just a moment/i.test(pageHtml.slice(0, 2000))) {
+    return { cf: true };
+  }
+
+  const content = document.querySelector(
+    ".chapter-content, .chapter-inner.chapter-content",
+  );
+  if (!content) {
+    return { cf: false, title: "Chapter", html: "" };
+  }
+
+  const noteBody = (portlet: Element): string => {
+    const body =
+      portlet.querySelector(".portlet-body.author-note") ||
+      portlet.querySelector(".author-note") ||
+      portlet.querySelector(".portlet-body");
+    return (body?.innerHTML || portlet.innerHTML || "").trim();
+  };
+
+  const isNote = (el: Element) => el.classList.contains("author-note-portlet");
+
+  const parent = content.parentElement;
+  const portlets = Array.from(
+    document.querySelectorAll(".author-note-portlet"),
+  ).filter((el) => {
+    if (content.contains(el)) return true;
+    return parent != null && parent.contains(el) && !content.contains(el);
+  });
+
+  const before: string[] = [];
+  const after: string[] = [];
+  for (const portlet of portlets) {
+    const html = noteBody(portlet);
+    if (!html) continue;
+    if (content.contains(portlet)) {
+      let leading = true;
+      for (const child of Array.from(content.children)) {
+        if (child === portlet || child.contains(portlet)) break;
+        if (!isNote(child)) {
+          leading = false;
+          break;
+        }
+      }
+      if (leading) before.push(html);
+      else after.push(html);
+      continue;
+    }
+    const FOLLOWING = 4;
+    const PRECEDING = 2;
+    const pos = content.compareDocumentPosition(portlet);
+    if (pos & FOLLOWING) after.push(html);
+    else if (pos & PRECEDING) before.push(html);
+    else after.push(html);
+  }
+
+  const clone = content.cloneNode(true) as Element;
+  clone.querySelectorAll(".author-note-portlet").forEach((n) => n.remove());
+  const title =
+    document
+      .querySelector("h1")
+      ?.textContent?.replace(/\s+/g, " ")
+      .trim() || "Chapter";
+  return {
+    cf: false,
+    title,
+    html: clone.innerHTML.trim(),
+    notesBeforeHtml: before.join("\n").trim() || undefined,
+    notesAfterHtml: after.join("\n").trim() || undefined,
+  };
+}
+
 async function waitForChapterBody(
   tabId: number,
   timeoutMs = CHAPTER_LOAD_TIMEOUT_MS,
-): Promise<{ title: string; html: string }> {
+): Promise<ChapterBodyResult> {
   const deadline = Date.now() + timeoutMs;
   let lastError = "Chapter body not ready";
   while (Date.now() < deadline) {
@@ -53,7 +140,7 @@ async function waitForChapterBody(
       const res = (await chrome.tabs.sendMessage(tabId, {
         type: "GET_CHAPTER_BODY",
       })) as
-        | { ok: true; chapter: { title: string; html: string } }
+        | { ok: true; chapter: ChapterBodyResult }
         | { ok: false; error: string };
       if (
         res?.ok &&
@@ -78,22 +165,7 @@ async function waitForChapterBody(
       const [{ result } = { result: null }] =
         await chrome.scripting.executeScript({
           target: { tabId },
-          func: () => {
-            const html = document.documentElement?.outerHTML || "";
-            if (/Just a moment/i.test(html.slice(0, 2000))) {
-              return { cf: true as const };
-            }
-            const el = document.querySelector(
-              ".chapter-content, .chapter-inner.chapter-content",
-            );
-            const body = el?.innerHTML?.trim() || "";
-            const title =
-              document
-                .querySelector("h1")
-                ?.textContent?.replace(/\s+/g, " ")
-                .trim() || "Chapter";
-            return { cf: false as const, title, html: body };
-          },
+          func: extractChapterPartsInPage,
         });
       if (result && "cf" in result && result.cf) {
         await sleepMs(CF_POLL_MS);
@@ -105,7 +177,12 @@ async function waitForChapterBody(
         result.html &&
         isSubstantialChapterHtml(result.html)
       ) {
-        return { title: result.title || "Chapter", html: result.html };
+        return {
+          title: result.title || "Chapter",
+          html: result.html,
+          notesBeforeHtml: result.notesBeforeHtml,
+          notesAfterHtml: result.notesAfterHtml,
+        };
       }
     } catch {
       // scripting may lack permission mid-load
@@ -159,6 +236,8 @@ export async function scrapeRoyalRoadChaptersViaTabs(
         title: ch.title || body.title,
         url: ch.url,
         html: body.html,
+        notesBeforeHtml: body.notesBeforeHtml,
+        notesAfterHtml: body.notesAfterHtml,
       });
       onProgress?.(
         `Royal Road chapter ${ch.index}/${chapters.length} ready`,

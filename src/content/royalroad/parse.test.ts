@@ -1,10 +1,20 @@
+import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import {
+  extractRoyalRoadChapterParts,
   isCloudflareChallengeHtml,
   parseRoyalRoadChaptersJson,
   royalRoadCanonicalUrl,
   royalRoadFictionId,
 } from "./parse";
+
+function docFromHtml(html: string): Document {
+  const window = new Window({
+    url: "https://www.royalroad.com/fiction/1/x/chapter/1/one",
+  });
+  window.document.write(html);
+  return window.document as unknown as Document;
+}
 
 describe("royalRoadFictionId", () => {
   it("reads fiction id from fiction and chapter URLs", () => {
@@ -54,5 +64,52 @@ describe("isCloudflareChallengeHtml", () => {
         "<html><h1>Chapter 1</h1><div class='chapter-content'>hi</div></html>",
       ),
     ).toBe(false);
+  });
+});
+
+describe("extractRoyalRoadChapterParts", () => {
+  it("keeps sibling end author-note (with images) out of body and in notesAfter", () => {
+    const doc = docFromHtml(`<!doctype html><html><body>
+      <div class="chapter-container">
+        <div class="chapter-inner chapter-content"><p>Story paragraph.</p></div>
+        <div class="portlet solid author-note-portlet">
+          <div class="portlet-title"><span>A note from Author</span></div>
+          <div class="portlet-body author-note">
+            <p>Thanks for reading.</p>
+            <img src="https://cdn.example.com/end-note.png" alt="art"/>
+          </div>
+        </div>
+      </div>
+    </body></html>`);
+    const parts = extractRoyalRoadChapterParts(doc);
+    expect(parts.bodyHtml).toContain("Story paragraph");
+    expect(parts.bodyHtml).not.toContain("author-note");
+    expect(parts.bodyHtml).not.toContain("end-note.png");
+    expect(parts.notesBeforeHtml).toBe("");
+    expect(parts.notesAfterHtml).toContain("Thanks for reading");
+    expect(parts.notesAfterHtml).toContain("end-note.png");
+    expect(parts.notesAfterHtml).not.toContain("portlet-title");
+  });
+
+  it("splits nested before/after notes inside chapter-content", () => {
+    const doc = docFromHtml(`<!doctype html><html><body>
+      <div class="chapter-inner chapter-content">
+        <div class="portlet solid author-note-portlet">
+          <div class="portlet-body author-note"><p>Start note</p></div>
+        </div>
+        <p>Middle story.</p>
+        <div class="portlet solid author-note-portlet">
+          <div class="portlet-body author-note">
+            <img data-src="https://i.imgur.com/abc.jpg" alt=""/>
+          </div>
+        </div>
+      </div>
+    </body></html>`);
+    const parts = extractRoyalRoadChapterParts(doc);
+    expect(parts.bodyHtml).toContain("Middle story");
+    expect(parts.bodyHtml).not.toContain("Start note");
+    expect(parts.bodyHtml).not.toContain("imgur");
+    expect(parts.notesBeforeHtml).toContain("Start note");
+    expect(parts.notesAfterHtml).toContain("imgur.com/abc.jpg");
   });
 });
