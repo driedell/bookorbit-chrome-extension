@@ -4,8 +4,8 @@ export default defineManifest({
   manifest_version: 3,
   name: "Send to BookOrbit",
   description:
-    "1-click Send AO3, FanFiction.net, and Wattpad work URLs to BookOrbit. Extension runs Scan light-meta; Nest owns Pull/EPUB.",
-  version: "0.8.0",
+    "1-click Send AO3 / FFN / Wattpad to BookOrbit (browser EPUB gather + upload). Extension Scan light-meta; Nest owns watches/Pull queue.",
+  version: "0.9.0",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -36,6 +36,7 @@ export default defineManifest({
     "https://www.fanfiction.net/*",
     "https://m.fanfiction.net/*",
     "https://www.wattpad.com/*",
+    "https://fichub.net/*",
   ],
   optional_host_permissions: ["http://*/*", "https://*/*"],
   externally_connectable: {

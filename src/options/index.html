@@ -14,7 +14,8 @@
         <p class="lede">
           Connect with a BookOrbit write API key. This extension owns
           <strong>Scan FanFics</strong> light-meta (browser cookies) and 1-click Send.
-          Nest owns Pull, EPUB assembly, and Import from Link.
+          Send gathers EPUB in this extension for AO3, FFN (FicHub), and Wattpad, then uploads.
+          Nest owns watches / Pull queue UX; Upload modal Import from Link may stay Nest-side.
         </p>
       </header>
 
@@ -39,8 +40,9 @@
           <strong>Write access</strong> (not read-only).
         </p>
         <ul>
-          <li><strong>Upload books</strong> — required for Nest Import from Link / Send</li>
-          <li><strong>Edit metadata</strong> — required so Nest can set title, series, Link, tags</li>
+          <li><strong>Upload books</strong> — required for Send (AO3 browser EPUB upload + Nest Import)</li>
+          <li><strong>Edit metadata</strong> — required for title, series, Link, tags after upload</li>
+          <li><strong>Delete books</strong> — recommended to overwrite an existing Link match</li>
           <li>
             <strong>Manage libraries</strong> (recommended) — lets BookOrbit auto-create fanfic
             custom fields on import
@@ -105,7 +107,7 @@
         <p class="hint">
           Applied when you Send a work URL. The popup can override these per send.
           <strong>Scan FanFics</strong> light-meta runs in this extension; Nest owns Pull after an
-          update is reported.
+          update is reported (AO3 Pull after update may later use browser EPUB too).
         </p>
         <fieldset class="send-defaults">
           <legend>Watch defaults</legend>

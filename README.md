@@ -2,29 +2,33 @@
 
 Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, and **Wattpad** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
 
-## Hybrid ownership (0.8.x)
+## Hybrid ownership (0.9.x)
 
 | Concern | Owner |
 | --- | --- |
 | **Scan FanFics** / light-meta detect (chapter count) | **This extension** (browser cookies) |
-| 1-click **Send** (URL → Nest Import) | Extension → Nest import APIs |
-| **Pull** / auto-pull / EPUB assembly | **Nest** (`nestOwnsPull`) |
-| Import from Link + Watch checkbox | Nest (Upload modal) |
+| 1-click **Send** (all sites) | **Extension** gathers EPUB → BookOrbit upload APIs |
+| Send AO3 / Wattpad | Extension scrape + local `jszip` EPUB |
+| Send FFN | Extension → **FicHub** EPUB download; browser scrape+EPUB if FicHub fails |
+| Watches / baselines / Pull queue UX | **Nest** |
+| **Pull** / auto-pull EPUB | Nest today (FicHub FFN); AO3 Pull may need browser EPUB later |
+| Import from Link (Upload modal) | Nest optional server path (not used by extension Send) |
 
-Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` optional). The extension claims detect work when Nest ships `POST /fanfic-detect/claim`, otherwise loads `GET /fanfic-watches?enabled=true&libraryId=…`, runs offscreen light-meta, and `POST`s `report-update` (optional `complete` / `progress`).
+Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` optional). The extension claims detect work when Nest ships `POST /fanfic-detect/claim`, otherwise loads `GET /fanfic-watches?enabled=true&libraryId=…`, runs offscreen light-meta, and `POST`s `report-update`.
 
 ## Features
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
 - Options: base URL (localhost **or** tunnel/VPS), API key, default library, Watch/auto-pull Send defaults
-- Nest Import Send; FFN Cloudflare browser-assist on Send when Nest needs chapter HTML
-- Legacy `FANFIC_ASSIST_LIGHT_META` still accepted (Nest-first AO3 assist); hybrid Scan prefers `FANFIC_SCAN`
+- Send builds/gathers EPUB in the extension for AO3, FFN, and Wattpad (no Nest Import on Send)
+- Pref note: Nest AO3 Import 429 on large works → use extension browser EPUB Send
+- Legacy `FANFIC_ASSIST_LIGHT_META` still accepted; hybrid Scan prefers `FANFIC_SCAN`
 - Validates the key with `GET /api/v1/auth/me`
 
 ## Prerequisites
 
 1. A BookOrbit Nest you can reach from Chrome — localhost **or** a public tunnel/VPS URL.
-2. A **write** API key with Upload books + Edit metadata (Manage libraries recommended).
+2. A **write** API key with Upload books + Edit metadata (+ Delete books to overwrite by Link).
 3. Prefer scoping the key to your fanfic library.
 
 ## Develop / build
@@ -54,7 +58,7 @@ npm run typecheck
 
 ## Remote base URL
 
-- Options **BookOrbit base URL** may be `http://127.0.0.1:3001` / localhost, **or** a Cloudflare tunnel / VPS public HTTPS URL.
+- Options **BookOrbit base URL** may be `http://127.0.0.1:3001` / localhost, **or** a Cloudflare tunnel / VPS public URL.
 - Auth remains the pasted API key.
 - Browser and Nest **need not be co-located**. Same-machine is only required when the configured base URL is localhost.
 
@@ -64,12 +68,13 @@ npm run typecheck
 - `activeTab` / `tabs` — talk to the active fanfic tab
 - `alarms` — Daily/Weekly Nest claim-backup detect wakes (not Pull drain)
 - `offscreen` — light-meta HTML/JSON parse without a visible tab
-- Hosts: AO3, FanFiction.net (www + m), Wattpad
+- Hosts: AO3, FanFiction.net (www + m), Wattpad, **fichub.net** (FFN EPUB)
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
 - `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` (+ legacy assist/Pull wake types)
 
 ## Out of scope (hybrid product path)
 
-- Local MV3 EPUB builder / pending-Pull drain as product Pull SoT (emergency full tip only)
+- Extension pending-Pull drain as product Pull SoT (`nestOwnsPull` remains)
 - Nest-first happy-path Scan (extension owns light-meta)
+- Nest Import as extension Send path (Upload modal may still use Nest Import later)
 - Chrome Web Store packaging

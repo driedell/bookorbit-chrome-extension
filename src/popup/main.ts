@@ -1,10 +1,12 @@
 import { BookOrbitClient } from "../lib/bookorbit/client";
 import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
-import { sendLinkToBookOrbit } from "../lib/send/pipeline";
+import { sendLinkToBookOrbit, sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
+import { applySeriesMembershipFromSnapshot } from "../lib/sites/series-membership";
 import type {
   ContentResponse,
+  ExtensionMessage,
   SeriesSnapshot,
   WorkSnapshot,
 } from "../lib/sites/types";
@@ -221,6 +223,19 @@ async function resolveDestination() {
   applyWatchDefaults(settings.defaultWatchForUpdates, settings.defaultAutoPullUpdates);
 }
 
+async function scrapeActiveWork(tabId: number): Promise<WorkSnapshot> {
+  const fullRes = await sendToContent<ContentResponse>(tabId, {
+    type: "GET_WORK_SNAPSHOT",
+    includeChapterHtml: true,
+  });
+  if (!fullRes.ok || !("snapshot" in fullRes) || !fullRes.snapshot) {
+    throw new Error(!fullRes.ok ? fullRes.error : "Failed to read chapters from this tab");
+  }
+  snapshot = fullRes.snapshot;
+  renderPreview(snapshot);
+  return snapshot;
+}
+
 async function handleSendClick() {
   clearError();
   hide(successEl);
@@ -234,48 +249,87 @@ async function handleSendClick() {
     return;
   }
 
+  const detected = detectWorkPage(pageUrl);
+  const isAo3 = detected?.source === "ao3";
+  const usesBrowserScrape =
+    pageKind === "series" || detected?.source === "ao3" || detected?.source === "wattpad";
+
   sendInFlight = true;
   sendBtn.disabled = true;
   show(progressEl);
   barFill.style.width = "0%";
-  progressText.textContent = "Sending to BookOrbit…";
+  progressText.textContent =
+    pageKind === "series"
+      ? "Fetching series works…"
+      : detected?.source === "ffn"
+        ? "Fetching EPUB from FicHub…"
+        : "Fetching chapters…";
+
+  const onScrapeProgress = (message: ExtensionMessage) => {
+    if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
+    if (progressText) progressText.textContent = message.detail || "Fetching chapters…";
+    if (typeof message.percent === "number" && barFill) {
+      const base = usesBrowserScrape ? 0 : 40;
+      const scale = usesBrowserScrape ? 0.5 : 0.3;
+      barFill.style.width = `${Math.round(base + Math.min(100, Math.max(0, message.percent)) * scale)}%`;
+    }
+  };
+  chrome.runtime.onMessage.addListener(onScrapeProgress);
 
   try {
+    const tab = await getActiveTab();
     const destLibraryId = libraryId;
     const destFolderId = selectedFolderId();
     const { enableFanficWatch, autoPull } = selectedWatchPrefs();
     await saveSettings({ lastFolderId: destFolderId });
 
-    if (pageKind === "series" && seriesSnapshot) {
-      const works = seriesSnapshot.works;
-      if (!works.length) throw new Error("Series has no works to send.");
+    // AO3 series: scrape full works in browser → local EPUB per work.
+    if (pageKind === "series" && seriesSnapshot && isAo3) {
+      const fullRes = await sendToContent<ContentResponse>(tab.id!, {
+        type: "GET_SERIES_SNAPSHOT",
+        includeChapterHtml: true,
+      });
+      if (!fullRes.ok || !("series" in fullRes) || !fullRes.works?.length) {
+        throw new Error(!fullRes.ok ? fullRes.error : "Failed to fetch series works");
+      }
+      seriesSnapshot = fullRes.series;
+      const works = fullRes.works;
+      renderSeriesPreview(seriesSnapshot);
+
       const bookIds: number[] = [];
       const notes: string[] = [...(seriesSnapshot.scrapeWarnings || [])];
       let anyOverwrite = false;
+      let anyMetaFail = false;
 
       for (let i = 0; i < works.length; i++) {
-        const work = works[i]!;
-        progressText.textContent = `Importing work ${i + 1}/${works.length}: ${work.title}`;
-        barFill.style.width = `${Math.round((i / works.length) * 100)}%`;
+        const work = applySeriesMembershipFromSnapshot(works[i]!, seriesSnapshot, i);
+        if (!work.seriesName || !work.seriesIndex) {
+          throw new Error(
+            `Refusing to upload “${work.title}” without seriesName/seriesIndex (series batch).`,
+          );
+        }
+        progressText.textContent = `Uploading work ${i + 1}/${works.length}: ${work.title}`;
+        barFill.style.width = `${50 + Math.round((i / works.length) * 50)}%`;
 
-        const result = await sendLinkToBookOrbit({
+        const result = await sendWorkToBookOrbit({
           libraryId: destLibraryId,
           folderId: destFolderId,
-          url: work.url,
+          work,
           enableFanficWatch,
           autoPull,
           onProgress: (stage, detail, percent) => {
             progressText.textContent = `Work ${i + 1}/${works.length}: ${detail || stage}`;
             if (typeof percent === "number") {
-              const slice = 100 / works.length;
+              const slice = 50 / works.length;
               barFill.style.width = `${Math.round(
-                (i / works.length) * 100 + (Math.min(100, Math.max(0, percent)) / 100) * slice,
+                50 + (i / works.length) * 50 + (Math.min(100, Math.max(0, percent)) / 100) * slice,
               )}%`;
             }
           },
         });
         bookIds.push(result.bookId);
         if (result.overwritten) anyOverwrite = true;
+        if (result.metadataFailed) anyMetaFail = true;
         notes.push(...result.metadataWarnings.map((w) => `${work.title}: ${w}`));
         if (result.overwritten) {
           notes.push(`${work.title}: updated existing book (Link match).`);
@@ -288,76 +342,65 @@ async function handleSendClick() {
       if (metaWarningsEl) metaWarningsEl.textContent = notes.filter(Boolean).join(" ") || "";
       show(successEl);
       if (statusEl) {
-        statusEl.textContent = anyOverwrite
-          ? `Sent ${bookIds.length} series works (some updated).`
-          : `Sent ${bookIds.length} series works.`;
+        statusEl.textContent = anyMetaFail
+          ? `Sent ${bookIds.length} works; some metadata incomplete.`
+          : anyOverwrite
+            ? `Sent ${bookIds.length} series works (some updated).`
+            : `Sent ${bookIds.length} series works.`;
       }
-    } else {
-      const url = snapshot?.sourceUrl || pageUrl;
-      progressText.textContent = "BookOrbit is importing…";
-      barFill.style.width = "20%";
+      return;
+    }
 
-      const tab = await getActiveTab();
-      const onScrapeProgress = (message: { type?: string; stage?: string; detail?: string; percent?: number }) => {
-        if (message?.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
-        if (progressText) progressText.textContent = message.detail || "Fetching chapters…";
-        if (typeof message.percent === "number" && barFill) {
-          barFill.style.width = `${Math.round(40 + Math.min(100, Math.max(0, message.percent)) * 0.3)}%`;
+    if (pageKind === "series") {
+      throw new Error("Series Send is supported for AO3 series pages only.");
+    }
+
+    // Single work: browser gathers EPUB (AO3/Wattpad scrape; FFN FicHub → scrape fallback).
+    const url = snapshot?.sourceUrl || pageUrl;
+    progressText.textContent =
+      detected?.source === "ffn"
+        ? "Fetching EPUB from FicHub…"
+        : "Reading chapters in the browser…";
+    barFill.style.width = "5%";
+
+    const result = await sendLinkToBookOrbit({
+      libraryId: destLibraryId,
+      folderId: destFolderId,
+      url,
+      enableFanficWatch,
+      autoPull,
+      onProgress: (stage, detail, percent) => {
+        progressText.textContent = detail || stage;
+        if (typeof percent === "number") {
+          barFill.style.width = `${Math.round(
+            Math.min(100, Math.max(0, percent)),
+          )}%`;
         }
-      };
-      chrome.runtime.onMessage.addListener(onScrapeProgress);
+      },
+      scrapeWork: async () => scrapeActiveWork(tab.id!),
+    });
 
-      let result;
-      try {
-        result = await sendLinkToBookOrbit({
-          libraryId: destLibraryId,
-          folderId: destFolderId,
-          url,
-          enableFanficWatch,
-          autoPull,
-          onProgress: (stage, detail, percent) => {
-            progressText.textContent = detail || stage;
-            if (typeof percent === "number") {
-              barFill.style.width = `${Math.round(Math.min(100, Math.max(0, percent)))}%`;
-            }
-          },
-          scrapeAssistedWork: async () => {
-            const fullRes = await sendToContent<ContentResponse>(tab.id!, {
-              type: "GET_WORK_SNAPSHOT",
-              includeChapterHtml: true,
-            });
-            if (!fullRes.ok || !("snapshot" in fullRes) || !fullRes.snapshot) {
-              throw new Error(!fullRes.ok ? fullRes.error : "Failed to read FFN chapters from this tab");
-            }
-            snapshot = fullRes.snapshot;
-            renderPreview(snapshot);
-            return snapshot;
-          },
-        });
-      } finally {
-        chrome.runtime.onMessage.removeListener(onScrapeProgress);
-      }
-
-      barFill.style.width = "100%";
-      hide(progressEl);
-      if (bookIdEl) bookIdEl.textContent = String(result.bookId);
-      const notes = [
-        result.overwritten ? "Updated existing book (matched Link URL)." : "",
-        result.assisted ? "Browser-assisted FFN (Nest was blocked by Cloudflare)." : "",
-        ...(snapshot?.scrapeWarnings || []),
-        ...result.metadataWarnings,
-      ].filter(Boolean);
-      if (metaWarningsEl) metaWarningsEl.textContent = notes.join(" ") || "";
-      show(successEl);
-      if (statusEl) {
-        statusEl.textContent = result.assisted
-          ? result.overwritten
-            ? "Updated (browser-assisted)."
-            : "Done (browser-assisted)."
-          : result.overwritten
-            ? "Updated existing book."
-            : "Done.";
-      }
+    barFill.style.width = "100%";
+    hide(progressEl);
+    if (bookIdEl) bookIdEl.textContent = String(result.bookId);
+    const notes = [
+      result.overwritten ? "Updated existing book (matched Link URL)." : "",
+      result.fichub ? "EPUB from FicHub (uploaded by extension)." : "",
+      result.browserEpub && !result.fichub
+        ? "EPUB built in the browser from chapter HTML."
+        : "",
+      result.metadataFailed ? "EPUB uploaded, but metadata update failed — see details below." : "",
+      ...(snapshot?.scrapeWarnings || []),
+      ...result.metadataWarnings,
+    ].filter(Boolean);
+    if (metaWarningsEl) metaWarningsEl.textContent = notes.join(" ") || "";
+    show(successEl);
+    if (statusEl) {
+      statusEl.textContent = result.metadataFailed
+        ? "Uploaded; metadata incomplete."
+        : result.overwritten
+          ? "Updated existing book."
+          : "Done.";
     }
   } catch (err) {
     hide(progressEl);
@@ -365,6 +408,7 @@ async function handleSendClick() {
     if (statusEl) statusEl.textContent = "Send failed.";
     if (sendBtn) sendBtn.disabled = false;
   } finally {
+    chrome.runtime.onMessage.removeListener(onScrapeProgress);
     sendInFlight = false;
   }
 }
