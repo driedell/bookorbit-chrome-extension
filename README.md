@@ -1,4 +1,4 @@
-# Send to BookOrbit
+﻿# Send to BookOrbit
 
 Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, and **Wattpad** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
 
@@ -66,15 +66,15 @@ npm run typecheck
 
 - `storage` — settings + last library/folder
 - `activeTab` / `tabs` — talk to the active fanfic tab
-- `alarms` — Daily/Weekly Nest claim-backup detect wakes (not Pull drain)
-- `offscreen` — light-meta HTML/JSON parse without a visible tab
+- `alarms` — Daily/Weekly Nest claim-backup detect wakes + 1-minute pending-Pull drain
+- `offscreen` — light-meta HTML/JSON parse + quiet AO3 Pull scrape without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad, **fichub.net** (FFN EPUB)
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` (+ Pull wake types, Nest no-op)
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` + `FANFIC_PULL_UPDATE`
 
 ## Out of scope (hybrid product path)
 
-- Extension pending-Pull drain as product Pull SoT (`nestOwnsPull` remains)
 - Nest-first happy-path Scan (extension owns light-meta)
 - Nest Import as extension Send path (Upload modal may still use Nest Import later)
+- Nest Pull EPUB scrape for happy path (extension owns browser EPUB Pull; Nest only enqueues)
 - Chrome Web Store packaging

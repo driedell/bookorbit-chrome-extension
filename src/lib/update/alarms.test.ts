@@ -8,7 +8,7 @@ describe("fanfic alarms", () => {
     expect(pollPeriodMinutes("weekly")).toBe(60 * 24 * 7);
   });
 
-  it("keeps legacy pending-pull constant (hybrid tip does not register that alarm)", () => {
+  it("keeps a 1-minute pending-pull drain period", () => {
     expect(PENDING_PULL_PERIOD_MINUTES).toBe(1);
   });
 });

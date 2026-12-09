@@ -3,6 +3,7 @@ import { ensureFanficCustomFields } from "../bookorbit/fanfic-fields";
 import { mapWorkToMetadata } from "../bookorbit/metadata";
 import { ensureHostPermission, loadSettings } from "../bookorbit/settings";
 import { buildEpub } from "../epub/builder";
+import { fetchFichubFfnEpub, FichubError } from "../fichub/client";
 import { withCanonicalSourceUrl } from "../sites/canonical-url";
 import type { ContentResponse, ExtensionMessage, WorkSnapshot } from "../sites/types";
 import { toBookOrbitUpdatedAt } from "./compare";
@@ -207,8 +208,9 @@ async function scrapeQuietly(
 }
 
 /**
- * Full-scrape via offscreen (preferred) or background tab, build EPUB, in-place replace via
- * POST /books/:bookId/fanfic-watch/replace. No delete+add fallback (contract).
+ * Gather EPUB in the extension (AO3/Wattpad scrape + local builder; FFN FicHub first),
+ * then in-place replace via POST /books/:bookId/fanfic-watch/replace.
+ * Chapter `N. ` prefixes come from the extension EPUB builder (not Nest).
  */
 export async function pullFanficUpdate(opts: {
   bookId: number;
@@ -234,21 +236,84 @@ export async function pullFanficUpdate(opts: {
   );
 
   try {
-    const { work: raw, mode } = await scrapeQuietly(linkUrl, bookId, onProgress);
-    const work = withCanonicalSourceUrl({ ...raw });
-    const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
-    if (!chaptersReady) {
-      throw new Error("Chapter HTML incomplete after Pull scrape");
-    }
+    const hintedSite = resolveSite(linkUrl, opts.site);
+    let work: WorkSnapshot;
+    let mode: PullFetchMode;
+    let epubBlob: Blob;
+    let epubFilename: string;
 
-    await reportPullProgress(bookId, {
-      stage: "epub",
-      detail: "Building EPUB…",
-      percent: 75,
-      mode,
-    });
-    onProgress?.("epub", "Building EPUB…");
-    const epub = await buildEpub(work);
+    if (hintedSite === "ffn") {
+      try {
+        setPullFetchMode("offscreen");
+        await reportPullProgress(bookId, {
+          stage: "scrape",
+          detail: "Fetching FFN EPUB from FicHub…",
+          percent: 20,
+          mode: "offscreen",
+        });
+        onProgress?.("fichub", "Fetching FFN EPUB from FicHub…");
+        const fichub = await fetchFichubFfnEpub(linkUrl);
+        work = withCanonicalSourceUrl({ ...fichub.work });
+        mode = "offscreen";
+        epubBlob = fichub.blob;
+        epubFilename = fichub.filename;
+        await reportPullProgress(bookId, {
+          stage: "epub",
+          detail: "Using FicHub EPUB…",
+          percent: 75,
+          mode,
+        });
+        onProgress?.("epub", "Using FicHub EPUB…");
+      } catch (err) {
+        const msg = err instanceof FichubError || err instanceof Error ? err.message : String(err);
+        console.warn(
+          "[Send to BookOrbit] FicHub Pull failed; falling back to browser scrape",
+          msg,
+        );
+        await reportPullProgress(bookId, {
+          stage: "scrape",
+          detail: `FicHub unavailable; scraping FFN…`,
+          percent: 25,
+        });
+        onProgress?.("fallback", `FicHub unavailable; scraping FFN…`);
+        const scraped = await scrapeQuietly(linkUrl, bookId, onProgress);
+        work = withCanonicalSourceUrl({ ...scraped.work });
+        mode = scraped.mode;
+        const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
+        if (!chaptersReady) {
+          throw new Error("Chapter HTML incomplete after Pull scrape");
+        }
+        await reportPullProgress(bookId, {
+          stage: "epub",
+          detail: "Building EPUB…",
+          percent: 75,
+          mode,
+        });
+        onProgress?.("epub", "Building EPUB…");
+        const built = await buildEpub(work);
+        epubBlob = built.blob;
+        epubFilename = built.filename;
+      }
+    } else {
+      const scraped = await scrapeQuietly(linkUrl, bookId, onProgress);
+      work = withCanonicalSourceUrl({ ...scraped.work });
+      mode = scraped.mode;
+      const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
+      if (!chaptersReady) {
+        throw new Error("Chapter HTML incomplete after Pull scrape");
+      }
+
+      await reportPullProgress(bookId, {
+        stage: "epub",
+        detail: "Building EPUB…",
+        percent: 75,
+        mode,
+      });
+      onProgress?.("epub", "Building EPUB…");
+      const built = await buildEpub(work);
+      epubBlob = built.blob;
+      epubFilename = built.filename;
+    }
 
     const site = resolveSite(linkUrl, opts.site ?? work.source);
     await reportPullProgress(bookId, {
@@ -260,8 +325,8 @@ export async function pullFanficUpdate(opts: {
     onProgress?.("upload", "In-place fanfic replace…");
     const replaced = await client.replaceFanficWatchEpub(
       bookId,
-      epub.blob,
-      epub.filename,
+      epubBlob,
+      epubFilename,
       {
         chapterCount: work.chapters.length,
         wordCount: work.wordCount,
@@ -310,7 +375,7 @@ export async function pullFanficUpdate(opts: {
       bookId: replaced.bookId ?? bookId,
       fileId: replaced.fileId,
       replacedInPlace: true,
-      filename: epub.filename,
+      filename: epubFilename,
       resume: replaced.resume,
       fetchMode: mode,
     };

@@ -1,5 +1,10 @@
 import { loadSettings, type ExtensionSettings } from "../bookorbit/settings";
-import { FANFIC_POLL_ALARM, type PollInterval } from "./types";
+import {
+  FANFIC_PENDING_PULL_ALARM,
+  FANFIC_POLL_ALARM,
+  PENDING_PULL_PERIOD_MINUTES,
+  type PollInterval,
+} from "./types";
 
 export function pollPeriodMinutes(interval: PollInterval): number {
   return interval === "weekly" ? 60 * 24 * 7 : 60 * 24;
@@ -7,8 +12,8 @@ export function pollPeriodMinutes(interval: PollInterval): number {
 
 /**
  * Create or replace the detect claim-backup alarm from settings.
- * Hybrid: Nest owns the deferred detect queue SoT; this alarm only asks Nest
- * for claimable work (or falls back to watches list). No pending-Pull drain.
+ * Nest owns the deferred detect queue SoT; this alarm only asks Nest for
+ * claimable work (or falls back to watches list).
  */
 export async function syncFanficPollAlarm(
   settings?: Pick<ExtensionSettings, "pollInterval">,
@@ -20,20 +25,27 @@ export async function syncFanficPollAlarm(
     periodInMinutes,
     delayInMinutes: 1,
   });
-  // Drop legacy pending-pull drain alarm from older builds (Nest owns Pull).
-  await chrome.alarms.clear("fanfic-pending-pull").catch(() => undefined);
   return { pollInterval, periodInMinutes };
 }
 
-/** @deprecated Hybrid tip: Nest owns Pull; pending-pull alarm is not registered. */
+/**
+ * Keep a 1-minute pending-pull drain alarm registered.
+ * Detect polls stay Daily/Weekly; Pull queue must not wait on that cadence.
+ */
 export async function syncPendingPullAlarm(): Promise<{ periodInMinutes: number }> {
-  await chrome.alarms.clear("fanfic-pending-pull").catch(() => undefined);
-  return { periodInMinutes: 0 };
+  const periodInMinutes = PENDING_PULL_PERIOD_MINUTES;
+  await chrome.alarms.clear(FANFIC_PENDING_PULL_ALARM);
+  await chrome.alarms.create(FANFIC_PENDING_PULL_ALARM, {
+    periodInMinutes,
+    delayInMinutes: periodInMinutes,
+  });
+  return { periodInMinutes };
 }
 
-/** Register detect claim-backup alarm only (no Pull drain). */
+/** Register both detect claim-backup and pending-pull drain alarms. */
 export async function syncAllFanficAlarms(
   settings?: Pick<ExtensionSettings, "pollInterval">,
 ): Promise<void> {
   await syncFanficPollAlarm(settings);
+  await syncPendingPullAlarm();
 }

@@ -1,7 +1,10 @@
 import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
-import { syncFanficPollAlarm } from "../lib/update/alarms";
+import { syncAllFanficAlarms } from "../lib/update/alarms";
 import { getPollStatus, runClaimPollBackup, runLightPoll } from "../lib/update/poll";
+import { drainPendingPulls, wakeFanficPull } from "../lib/update/pull";
+import { readPullProgress } from "../lib/update/pull-progress";
 import {
+  FANFIC_PENDING_PULL_ALARM,
   FANFIC_POLL_ALARM,
   type FanficRuntimeMessage,
   type PollInterval,
@@ -24,10 +27,17 @@ function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
   );
 }
 
+async function runPendingPullDrain(): Promise<void> {
+  try {
+    await drainPendingPulls();
+  } catch (err) {
+    console.warn("[Send to BookOrbit] pending pulls failed", err);
+  }
+}
+
 /**
- * Hybrid tip: extension owns light-meta Scan/detect + browser EPUB Send;
- * Nest owns watches / Pull queue / optional Upload Import from Link.
- * FANFIC_SCAN wakes Scan FanFics; FANFIC_PULL_UPDATE stays nestOwnsPull no-op.
+ * Hybrid tip: extension owns light-meta Scan + browser EPUB Send/Pull;
+ * Nest owns watches / Pull queue enqueue / optional Upload Import from Link.
  */
 async function handleFanficMessage(
   message: FanficRuntimeMessage,
@@ -38,7 +48,7 @@ async function handleFanficMessage(
         ok: true,
         version: EXTENSION_VERSION,
         nestOwnsDetect: false,
-        nestOwnsPull: true,
+        nestOwnsPull: false,
         scanMessage: "FANFIC_SCAN",
       };
     case "FANFIC_GET_POLL_STATUS": {
@@ -47,25 +57,28 @@ async function handleFanficMessage(
       return {
         ok: true,
         nestOwnsDetect: false,
-        nestOwnsPull: true,
+        nestOwnsPull: false,
         pollInterval: settings.pollInterval,
         status,
       };
     }
-    case "FANFIC_GET_PULL_PROGRESS":
-      return { ok: true, nestOwnsPull: true, progress: null };
+    case "FANFIC_GET_PULL_PROGRESS": {
+      const progress = await readPullProgress(message.bookId);
+      return { ok: true, nestOwnsPull: false, progress };
+    }
     case "FANFIC_SET_POLL_INTERVAL": {
       const pollInterval = (
         message.pollInterval === "weekly" ? "weekly" : "daily"
       ) as PollInterval;
       await saveSettings({ pollInterval });
-      await syncFanficPollAlarm({ pollInterval });
+      await syncAllFanficAlarms({ pollInterval });
       return {
         ok: true,
         nestOwnsDetect: false,
+        nestOwnsPull: false,
         pollInterval,
         detail:
-          "Alarm polls Nest fanfic-detect claim (or watches list) as detect backup. Nest owns Pull.",
+          "Alarm polls Nest fanfic-detect claim as detect backup; pending-Pull drain runs every minute.",
       };
     }
     case "FANFIC_SCAN": {
@@ -88,7 +101,7 @@ async function handleFanficMessage(
         ok: true,
         accepted: true,
         nestOwnsDetect: false,
-        nestOwnsPull: true,
+        nestOwnsPull: false,
         libraryId,
         version: EXTENSION_VERSION,
       };
@@ -98,27 +111,54 @@ async function handleFanficMessage(
         bookId: message.bookId,
         preferClaim: true,
       });
+      const pulls = await drainPendingPulls(
+        message.bookId != null ? { bookId: message.bookId } : undefined,
+      );
       return {
         ok: true,
         nestOwnsDetect: false,
-        nestOwnsPull: true,
+        nestOwnsPull: false,
         checked: light.checked,
         updates: light.updates,
-        errors: light.errors,
-        pulls: 0,
+        errors: light.errors + pulls.errors,
+        pulls: pulls.pulls,
         watchesAvailable: light.watchesAvailable,
         source: light.source,
         detail: light.detail,
       };
     }
-    case "FANFIC_DRAIN_PENDING_PULLS":
-    case "FANFIC_PULL_UPDATE":
+    case "FANFIC_DRAIN_PENDING_PULLS": {
+      const pulls = await drainPendingPulls(
+        message.bookId != null ? { bookId: message.bookId } : undefined,
+      );
       return {
-        ok: false,
-        nestOwnsPull: true,
-        error:
-          "Nest owns Pull. Use Pull update in BookOrbit Details; the hybrid extension does not scrape or drain Pull.",
+        ok: true,
+        nestOwnsPull: false,
+        pulls: pulls.pulls,
+        errors: pulls.errors,
+        available: pulls.available,
       };
+    }
+    case "FANFIC_PULL_UPDATE": {
+      if (!message.bookId) {
+        return { ok: false, error: "bookId is required" };
+      }
+      const result = await wakeFanficPull({
+        bookId: message.bookId,
+        linkUrl: message.linkUrl,
+        libraryId: message.libraryId,
+      });
+      return {
+        ok: true,
+        nestOwnsPull: false,
+        bookId: result.bookId,
+        fileId: result.fileId,
+        replacedInPlace: result.replacedInPlace,
+        filename: result.filename,
+        resume: result.resume,
+        fetchMode: result.fetchMode,
+      };
+    }
     default:
       return { ok: false, error: "Unknown fanfic message" };
   }
@@ -128,21 +168,27 @@ chrome.runtime.onInstalled.addListener(() => {
   console.info(
     "[Send to BookOrbit] installed",
     EXTENSION_VERSION,
-    "(hybrid: extension light-meta Scan + browser EPUB Send; Nest Pull)",
+    "(hybrid: extension light-meta Scan + browser EPUB Send/Pull; Nest enqueue)",
   );
   void chrome.alarms.clear(FANFIC_POLL_ALARM).catch(() => undefined);
-  void syncFanficPollAlarm().catch((err) =>
+  void syncAllFanficAlarms().catch((err) =>
     console.warn("[Send to BookOrbit] alarm setup failed", err),
   );
+  void runPendingPullDrain();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void syncFanficPollAlarm().catch((err) =>
+  void syncAllFanficAlarms().catch((err) =>
     console.warn("[Send to BookOrbit] alarm setup failed", err),
   );
+  void runPendingPullDrain();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === FANFIC_PENDING_PULL_ALARM) {
+    void runPendingPullDrain();
+    return;
+  }
   if (alarm.name === FANFIC_POLL_ALARM) {
     // Backup wake: claim Nest detect queue until empty. Not a second SoT schedule.
     void runClaimPollBackup().catch((err) =>
@@ -207,4 +253,8 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
   return true;
 });
 
-void syncFanficPollAlarm().catch(() => undefined);
+// Ensure alarms exist when SW wakes; kick a pending-pull drain so Pull is not stuck
+// waiting for the Daily/Weekly detect-backup cadence.
+void syncAllFanficAlarms()
+  .then(() => runPendingPullDrain())
+  .catch(() => undefined);

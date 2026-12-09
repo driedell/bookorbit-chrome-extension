@@ -188,10 +188,10 @@ export type FanficRuntimeMessage =
    * Nest / BookOrbit client send this; extension owns light-meta.
    */
   | { type: "FANFIC_SCAN"; libraryId?: number }
-  /** Optional bookId = book-scoped drain (legacy; hybrid no-ops Pull). */
+  /** Optional bookId = book-scoped drain of Nest pending-Pull queue. */
   | { type: "FANFIC_DRAIN_PENDING_PULLS"; bookId?: number }
   /**
-   * Wake quiet Pull for one book. Hybrid tip: nestOwnsPull — no-op.
+   * Wake quiet Pull for one book (browser EPUB gather + replace).
    */
   | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl?: string; libraryId?: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
