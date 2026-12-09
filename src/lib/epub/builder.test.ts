@@ -173,12 +173,42 @@ describe("buildEpub", () => {
       });
       const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
       const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
-      expect(ch1).toContain('src="../images/ch-0001-01.png"');
+      expect(ch1).toContain('src="../images/img-0001.png"');
       expect(ch1).not.toContain("cdn.example.com");
-      expect(zip.file("OEBPS/images/ch-0001-01.png")).toBeTruthy();
+      expect(zip.file("OEBPS/images/img-0001.png")).toBeTruthy();
       const opf = await zip.file("OEBPS/content.opf")!.async("string");
-      expect(opf).toContain('href="images/ch-0001-01.png"');
+      expect(opf).toContain('href="images/img-0001.png"');
       expect(opf).toContain('media-type="image/png"');
+      expect(result.embeddedImageCount).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("still builds when every image CDN fails", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as typeof fetch;
+    try {
+      const result = await buildEpub({
+        ...sampleWork,
+        chapters: [
+          {
+            index: 1,
+            title: "One",
+            url: "https://www.royalroad.com/fiction/1/x/chapter/1/one",
+            html: "<p>Body.</p>",
+            notesAfterHtml:
+              '<img src="https://cdn.example.com/missing.png" alt="x"/>',
+          },
+        ],
+      });
+      expect(result.sizeBytes).toBeGreaterThan(100);
+      expect(result.embeddedImageCount).toBe(0);
+      const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+      const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
+      expect(ch1).toContain("cdn.example.com/missing.png");
     } finally {
       globalThis.fetch = originalFetch;
     }

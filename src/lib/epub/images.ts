@@ -9,6 +9,21 @@ export type EpubEmbeddedImage = {
   bytes: Uint8Array;
 };
 
+export type ImageEmbedProgressFn = (
+  detail: string,
+  done: number,
+  total: number,
+) => void;
+
+/** Per-image fetch budget — hanging CDNs must not stall Send/Pull. */
+export const IMAGE_FETCH_TIMEOUT_MS = 8_000;
+/** Parallel CDN downloads. */
+export const IMAGE_FETCH_CONCURRENCY = 4;
+/** Skip absurdly large single images. */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** Cap total embedded image payload so zip/upload stays sane. */
+export const IMAGE_MAX_TOTAL_BYTES = 40 * 1024 * 1024;
+
 const EXT_BY_MIME: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/jpg": "jpg",
@@ -63,7 +78,6 @@ function pickImgSource(el: Element): string {
   ];
   const srcset = attr("srcset");
   if (srcset) {
-    // Take the last (usually largest) candidate: "url 1x, url2 2x"
     const last = srcset
       .split(",")
       .map((p) => p.trim().split(/\s+/)[0] || "")
@@ -74,32 +88,167 @@ function pickImgSource(el: Element): string {
   return candidates.find((c) => c && !c.startsWith("data:")) || "";
 }
 
-async function fetchImageBytes(
-  absoluteUrl: string,
-): Promise<{ bytes: Uint8Array; contentType: string | null } | null> {
+function resolveAbsoluteUrl(raw: string, baseUrl: string): string | null {
   try {
-    const res = await fetch(absoluteUrl, { credentials: "omit" });
-    if (!res.ok) return null;
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (!buf.length) return null;
-    return { bytes: buf, contentType: res.headers.get("content-type") };
+    const absolute = new URL(raw, baseUrl || undefined).href;
+    if (!/^https?:\/\//i.test(absolute)) return null;
+    return absolute;
   } catch {
     return null;
   }
 }
 
+/** Collect remote image URLs from an HTML fragment (order preserved, unique later). */
+export function collectRemoteImageUrls(html: string, baseUrl: string): string[] {
+  if (!html?.trim() || typeof DOMParser === "undefined") return [];
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(
+    `<div id="root">${html}</div>`,
+    "text/html",
+  );
+  const root = doc.getElementById("root");
+  if (!root) return [];
+  const out: string[] = [];
+  for (const img of Array.from(root.querySelectorAll("img"))) {
+    const raw = pickImgSource(img);
+    if (!raw) continue;
+    const absolute = resolveAbsoluteUrl(raw, baseUrl);
+    if (absolute) out.push(absolute);
+  }
+  return out;
+}
+
+async function fetchImageBytes(
+  absoluteUrl: string,
+  timeoutMs = IMAGE_FETCH_TIMEOUT_MS,
+): Promise<{ bytes: Uint8Array; contentType: string | null } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(absoluteUrl, {
+      credentials: "omit",
+      signal: controller.signal,
+      // Avoid cookie/cors surprises; extension host perms still apply.
+      redirect: "follow",
+    });
+    if (!res.ok) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.length || buf.byteLength > IMAGE_MAX_BYTES) return null;
+    return { bytes: buf, contentType: res.headers.get("content-type") };
+  } catch {
+    // Timeout, missing host permission, CORS, DNS, etc. — soft-skip.
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.min(concurrency, Math.max(1, items.length)) },
+    async () => {
+      while (next < items.length) {
+        const i = next++;
+        results[i] = await fn(items[i]!, i);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+export type ImageFetchCache = Map<string, EpubEmbeddedImage | null>;
+
 /**
- * Rewrite remote <img> tags in an HTML fragment to `../images/...` and collect
- * bytes for the EPUB package. Failed downloads leave the original src.
+ * Fetch unique image URLs with concurrency + timeout. Failures → null (soft-skip).
+ * Stops accepting new successes once IMAGE_MAX_TOTAL_BYTES is reached.
  */
-export async function rewriteHtmlImagesForEpub(
+export async function fetchImagesForEpub(
+  urls: string[],
+  opts?: {
+    concurrency?: number;
+    onProgress?: ImageEmbedProgressFn;
+    /** Shared cache across chapters (url → embedded | null). */
+    cache?: ImageFetchCache;
+    /** Mutable counter for unique file naming across chapters. */
+    idCounter?: { n: number };
+    chapterIndexForNaming?: number;
+  },
+): Promise<ImageFetchCache> {
+  const cache = opts?.cache ?? new Map();
+  const concurrency = opts?.concurrency ?? IMAGE_FETCH_CONCURRENCY;
+  const idCounter = opts?.idCounter ?? { n: 0 };
+  const chapterIndex = opts?.chapterIndexForNaming ?? 0;
+  const unique = [...new Set(urls.filter((u) => !cache.has(u)))];
+  let totalBytes = 0;
+  for (const v of cache.values()) {
+    if (v) totalBytes += v.bytes.byteLength;
+  }
+
+  let done = 0;
+  const total = unique.length;
+  opts?.onProgress?.(
+    total ? `Embedding images 0/${total}…` : "No chapter images to embed",
+    0,
+    total,
+  );
+
+  await mapPool(unique, concurrency, async (url) => {
+    if (totalBytes >= IMAGE_MAX_TOTAL_BYTES) {
+      cache.set(url, null);
+      done += 1;
+      opts?.onProgress?.(
+        `Embedding images ${done}/${total} (size cap)…`,
+        done,
+        total,
+      );
+      return;
+    }
+
+    const fetched = await fetchImageBytes(url);
+    if (!fetched || totalBytes + fetched.bytes.byteLength > IMAGE_MAX_TOTAL_BYTES) {
+      cache.set(url, null);
+    } else {
+      idCounter.n += 1;
+      const ext = extFromUrlOrType(url, fetched.contentType);
+      const href = `images/img-${String(idCounter.n).padStart(4, "0")}.${ext}`;
+      const embedded: EpubEmbeddedImage = {
+        id: `img-${idCounter.n}`,
+        href,
+        mediaType: mediaTypeForExt(ext),
+        bytes: fetched.bytes,
+      };
+      cache.set(url, embedded);
+      totalBytes += fetched.bytes.byteLength;
+    }
+    done += 1;
+    opts?.onProgress?.(
+      `Embedding images ${done}/${total}…`,
+      done,
+      total,
+    );
+    // chapterIndex reserved for future per-chapter naming; keep param used.
+    void chapterIndex;
+  });
+
+  return cache;
+}
+
+/**
+ * Rewrite remote <img> tags using a pre-filled cache. Missing/null cache
+ * entries leave the original src (soft-skip).
+ */
+export function applyImageCacheToHtml(
   html: string,
   baseUrl: string,
-  chapterIndex: number,
-  counter: { n: number },
-  collected: EpubEmbeddedImage[],
-  cache: Map<string, EpubEmbeddedImage | null>,
-): Promise<string> {
+  cache: ImageFetchCache,
+): string {
   if (!html?.trim() || typeof DOMParser === "undefined") return html;
 
   const parser = new DOMParser();
@@ -110,40 +259,13 @@ export async function rewriteHtmlImagesForEpub(
   const root = doc.getElementById("root");
   if (!root) return html;
 
-  const imgs = Array.from(root.querySelectorAll("img"));
-  for (const img of imgs) {
+  for (const img of Array.from(root.querySelectorAll("img"))) {
     const raw = pickImgSource(img);
     if (!raw) continue;
+    const absolute = resolveAbsoluteUrl(raw, baseUrl);
+    if (!absolute) continue;
 
-    let absolute: string;
-    try {
-      absolute = new URL(raw, baseUrl || undefined).href;
-    } catch {
-      continue;
-    }
-    if (!/^https?:\/\//i.test(absolute)) continue;
-
-    let embedded = cache.get(absolute);
-    if (embedded === undefined) {
-      const fetched = await fetchImageBytes(absolute);
-      if (!fetched) {
-        cache.set(absolute, null);
-        embedded = null;
-      } else {
-        counter.n += 1;
-        const ext = extFromUrlOrType(absolute, fetched.contentType);
-        const href = `images/ch-${String(chapterIndex).padStart(4, "0")}-${String(counter.n).padStart(2, "0")}.${ext}`;
-        embedded = {
-          id: `img-ch${chapterIndex}-${counter.n}`,
-          href,
-          mediaType: mediaTypeForExt(ext),
-          bytes: fetched.bytes,
-        };
-        cache.set(absolute, embedded);
-        collected.push(embedded);
-      }
-    }
-
+    const embedded = cache.get(absolute);
     if (!embedded) continue;
 
     img.setAttribute("src", `../${embedded.href}`);
@@ -157,4 +279,31 @@ export async function rewriteHtmlImagesForEpub(
   }
 
   return root.innerHTML;
+}
+
+/**
+ * Legacy single-fragment helper (tests / simple callers).
+ * Fetches one fragment's images with timeout+soft-skip, then rewrites.
+ */
+export async function rewriteHtmlImagesForEpub(
+  html: string,
+  baseUrl: string,
+  chapterIndex: number,
+  counter: { n: number },
+  collected: EpubEmbeddedImage[],
+  cache: ImageFetchCache,
+): Promise<string> {
+  const urls = collectRemoteImageUrls(html, baseUrl);
+  await fetchImagesForEpub(urls, {
+    cache,
+    idCounter: counter,
+    chapterIndexForNaming: chapterIndex,
+  });
+  for (const url of urls) {
+    const emb = cache.get(url);
+    if (emb && !collected.some((c) => c.id === emb.id)) {
+      collected.push(emb);
+    }
+  }
+  return applyImageCacheToHtml(html, baseUrl, cache);
 }

@@ -22,6 +22,21 @@ export type ProgressFn = (
   percent?: number,
 ) => void;
 
+/** Clarify bare TypeError "Failed to fetch" with which Send step failed. */
+function annotateFetchError(err: unknown, step: string): Error {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/failed to fetch/i.test(msg) && !msg.includes(step)) {
+    return new Error(`${step}: ${msg}`);
+  }
+  return err instanceof Error ? err : new Error(msg);
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export interface SendOptions {
   libraryId: number;
   folderId?: number | null;
@@ -279,10 +294,32 @@ export async function sendWorkToBookOrbit(
     fromFichub = work.source === "ffn";
   } else {
     onProgress?.("epub", "Building EPUB…", 40);
-    epub = await buildEpub(work);
+    try {
+      epub = await buildEpub(work, {
+        onProgress: (_stage, detail, percent) => {
+          onProgress?.("epub", detail, percent);
+        },
+      });
+    } catch (err) {
+      throw annotateFetchError(err, "Building EPUB");
+    }
   }
 
-  const caps = await client.getUploadCapabilities();
+  onProgress?.(
+    "upload",
+    `EPUB ready (${formatBytes(epub.blob.size)}) — contacting BookOrbit…`,
+    58,
+  );
+
+  let caps;
+  try {
+    caps = await client.getUploadCapabilities();
+  } catch (err) {
+    throw annotateFetchError(
+      err,
+      "BookOrbit upload prep (getUploadCapabilities)",
+    );
+  }
   const lib = caps.libraries.find((l) => l.id === libraryId);
   const organizationMode = lib?.organizationMode ?? "book_per_folder";
 
@@ -290,19 +327,23 @@ export async function sendWorkToBookOrbit(
   let overwritten = false;
 
   if (existingBookId != null) {
-    const result = await overwriteExisting(
-      client,
-      existingBookId,
-      libraryId,
-      folderId,
-      epub,
-      organizationMode,
-      hasDelete,
-      mapped.warnings,
-      onProgress,
-    );
-    bookId = result.bookId;
-    overwritten = result.overwritten;
+    try {
+      const result = await overwriteExisting(
+        client,
+        existingBookId,
+        libraryId,
+        folderId,
+        epub,
+        organizationMode,
+        hasDelete,
+        mapped.warnings,
+        onProgress,
+      );
+      bookId = result.bookId;
+      overwritten = result.overwritten;
+    } catch (err) {
+      throw annotateFetchError(err, "BookOrbit overwrite/upload");
+    }
   } else {
     onProgress?.("upload", "Uploading to BookOrbit…", 60);
     try {
@@ -334,24 +375,31 @@ export async function sendWorkToBookOrbit(
               `${err.message}`,
           );
         }
-        const result = await overwriteExisting(
-          client,
-          existingBookId,
-          libraryId,
-          folderId,
-          epub,
-          organizationMode,
-          hasDelete,
-          mapped.warnings,
-          onProgress,
-        );
-        bookId = result.bookId;
-        overwritten = result.overwritten;
-        mapped.warnings.push(
-          "Recovered from upload 409 by overwriting the matched existing book.",
-        );
+        try {
+          const result = await overwriteExisting(
+            client,
+            existingBookId,
+            libraryId,
+            folderId,
+            epub,
+            organizationMode,
+            hasDelete,
+            mapped.warnings,
+            onProgress,
+          );
+          bookId = result.bookId;
+          overwritten = result.overwritten;
+          mapped.warnings.push(
+            "Recovered from upload 409 by overwriting the matched existing book.",
+          );
+        } catch (overwriteErr) {
+          throw annotateFetchError(
+            overwriteErr,
+            "BookOrbit overwrite after 409",
+          );
+        }
       } else {
-        throw err;
+        throw annotateFetchError(err, "BookOrbit upload");
       }
     }
   }

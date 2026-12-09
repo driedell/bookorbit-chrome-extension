@@ -290,7 +290,9 @@ export async function pullFanficUpdate(opts: {
           mode,
         });
         onProgress?.("epub", "Building EPUB…");
-        const built = await buildEpub(work);
+        const built = await buildEpub(work, {
+          onProgress: (_stage, detail) => onProgress?.("epub", detail),
+        });
         epubBlob = built.blob;
         epubFilename = built.filename;
       }
@@ -310,7 +312,9 @@ export async function pullFanficUpdate(opts: {
         mode,
       });
       onProgress?.("epub", "Building EPUB…");
-      const built = await buildEpub(work);
+      const built = await buildEpub(work, {
+        onProgress: (_stage, detail) => onProgress?.("epub", detail),
+      });
       epubBlob = built.blob;
       epubFilename = built.filename;
     }

@@ -3,8 +3,11 @@ import { sanitizeSeriesIndex } from "../bookorbit/metadata";
 import type { WorkSnapshot } from "../sites/types";
 import { ensureNumberedChapterTitle } from "./chapter-title";
 import {
-  rewriteHtmlImagesForEpub,
+  applyImageCacheToHtml,
+  collectRemoteImageUrls,
+  fetchImagesForEpub,
   type EpubEmbeddedImage,
+  type ImageEmbedProgressFn,
 } from "./images";
 import { escapeXml, sanitizeFilename, sanitizeHtmlToXhtml } from "./sanitize";
 
@@ -12,7 +15,15 @@ export interface EpubBuildResult {
   blob: Blob;
   filename: string;
   sizeBytes: number;
+  /** How many remote images were packaged (failures soft-skipped). */
+  embeddedImageCount?: number;
 }
+
+export type EpubBuildProgressFn = (
+  stage: "images" | "zip",
+  detail: string,
+  percent?: number,
+) => void;
 
 function chapterFilename(index: number): string {
   return `chapters/chapter-${String(index).padStart(4, "0")}.xhtml`;
@@ -211,17 +222,24 @@ p { margin: 0.6em 0; }
 
 async function maybeFetchCover(coverUrl?: string): Promise<Uint8Array | null> {
   if (!coverUrl) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await fetch(coverUrl);
+    const res = await fetch(coverUrl, { signal: controller.signal });
     if (!res.ok) return null;
     const buf = new Uint8Array(await res.arrayBuffer());
     return buf.length ? buf : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
+export async function buildEpub(
+  work: WorkSnapshot,
+  opts?: { onProgress?: EpubBuildProgressFn },
+): Promise<EpubBuildResult> {
   if (!work.chapters.length) {
     throw new Error("Cannot build EPUB: no chapters");
   }
@@ -249,65 +267,60 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
   const oebps = zip.folder("OEBPS");
   if (!oebps) throw new Error("Failed to create OEBPS folder");
 
-  const embeddedImages: EpubEmbeddedImage[] = [];
-  const imageCache = new Map<string, EpubEmbeddedImage | null>();
-  const rewrittenChapters: Array<{
-    index: number;
-    html: string;
-    summaryHtml?: string;
-    notesBeforeHtml?: string;
-    notesAfterHtml?: string;
-  }> = [];
-
+  // Collect every remote image URL once, fetch with timeout+concurrency (soft-skip failures).
+  const allUrls: string[] = [];
   for (const ch of work.chapters) {
-    const counter = { n: 0 };
     const base = ch.url || work.sourceUrl;
-    const html = await rewriteHtmlImagesForEpub(
-      ch.html || "",
-      base,
-      ch.index,
-      counter,
-      embeddedImages,
-      imageCache,
-    );
-    const summaryHtml = ch.summaryHtml
-      ? await rewriteHtmlImagesForEpub(
-          ch.summaryHtml,
-          base,
-          ch.index,
-          counter,
-          embeddedImages,
-          imageCache,
-        )
-      : undefined;
-    const notesBeforeHtml = ch.notesBeforeHtml
-      ? await rewriteHtmlImagesForEpub(
-          ch.notesBeforeHtml,
-          base,
-          ch.index,
-          counter,
-          embeddedImages,
-          imageCache,
-        )
-      : undefined;
-    const notesAfterHtml = ch.notesAfterHtml
-      ? await rewriteHtmlImagesForEpub(
-          ch.notesAfterHtml,
-          base,
-          ch.index,
-          counter,
-          embeddedImages,
-          imageCache,
-        )
-      : undefined;
-    rewrittenChapters.push({
-      index: ch.index,
-      html,
-      summaryHtml,
-      notesBeforeHtml,
-      notesAfterHtml,
-    });
+    for (const fragment of [
+      ch.html,
+      ch.summaryHtml,
+      ch.notesBeforeHtml,
+      ch.notesAfterHtml,
+    ]) {
+      if (fragment) allUrls.push(...collectRemoteImageUrls(fragment, base));
+    }
   }
+
+  const imageProgress: ImageEmbedProgressFn = (detail, done, total) => {
+    const pct =
+      total > 0 ? 40 + Math.round((done / total) * 15) : 42;
+    opts?.onProgress?.("images", detail, pct);
+  };
+  opts?.onProgress?.(
+    "images",
+    allUrls.length
+      ? `Embedding images 0/${new Set(allUrls).size}…`
+      : "Building EPUB…",
+    40,
+  );
+
+  const imageCache = await fetchImagesForEpub(allUrls, {
+    onProgress: imageProgress,
+    idCounter: { n: 0 },
+  });
+  const embeddedImages: EpubEmbeddedImage[] = [];
+  for (const v of imageCache.values()) {
+    if (v) embeddedImages.push(v);
+  }
+
+  const rewrittenChapters = work.chapters.map((ch) => {
+    const base = ch.url || work.sourceUrl;
+    return {
+      index: ch.index,
+      html: applyImageCacheToHtml(ch.html || "", base, imageCache),
+      summaryHtml: ch.summaryHtml
+        ? applyImageCacheToHtml(ch.summaryHtml, base, imageCache)
+        : undefined,
+      notesBeforeHtml: ch.notesBeforeHtml
+        ? applyImageCacheToHtml(ch.notesBeforeHtml, base, imageCache)
+        : undefined,
+      notesAfterHtml: ch.notesAfterHtml
+        ? applyImageCacheToHtml(ch.notesAfterHtml, base, imageCache)
+        : undefined,
+    };
+  });
+
+  opts?.onProgress?.("zip", "Packaging EPUB…", 56);
 
   oebps.file(
     "content.opf",
@@ -349,5 +362,10 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
 
   const author = work.authors[0] || "Unknown";
   const filename = `${sanitizeFilename(work.title)} - ${sanitizeFilename(author)}.epub`;
-  return { blob, filename, sizeBytes: blob.size };
+  return {
+    blob,
+    filename,
+    sizeBytes: blob.size,
+    embeddedImageCount: embeddedImages.length,
+  };
 }
