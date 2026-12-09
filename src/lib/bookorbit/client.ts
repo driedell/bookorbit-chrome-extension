@@ -416,15 +416,18 @@ export class BookOrbitClient {
       const end = Math.min(offset + chunkSize, file.size);
       const chunk = file.slice(offset, end);
       onProgress?.(`Uploading chunk ${index + 1} (${end}/${file.size} bytes)…`);
+      // Nest expects multipart (field "chunk"), same as the BookOrbit web client.
+      // Do not set Content-Type so fetch can add the multipart boundary.
+      const form = new FormData();
+      form.append("chunk", chunk, filename);
       const res = await fetch(
         `${this.apiRoot()}/uploads/${session.id}/chunks`,
         {
           method: "POST",
           headers: this.headers({
-            "Content-Type": "application/octet-stream",
             "Upload-Offset": String(offset),
           }),
-          body: chunk,
+          body: form,
         },
       );
       if (!res.ok) {
