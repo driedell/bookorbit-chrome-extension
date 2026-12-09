@@ -146,6 +146,8 @@ export interface PollRunSummary {
  */
 export interface FanficDetectClaimBody {
   libraryId?: number;
+  /** Details Scan Fanfic / FANFIC_CHECK_NOW scopes claim to one book. */
+  bookId?: number;
   limit?: number;
 }
 

@@ -5,7 +5,7 @@ export default defineManifest({
   name: "Send to BookOrbit",
   description:
     "1-click Send AO3 / FFN / Wattpad / Royal Road to BookOrbit (browser EPUB gather + upload). Extension Scan light-meta + Pull drain; Nest owns watches/Pull enqueue.",
-  version: "0.9.8",
+  version: "0.9.9",
   icons: {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

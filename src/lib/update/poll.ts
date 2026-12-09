@@ -68,7 +68,8 @@ async function claimNextBatch(
 ): Promise<LoadedBatch | null> {
   const claimed = await client.claimFanficDetect({
     libraryId: opts?.libraryId,
-    limit: CLAIM_BATCH_LIMIT,
+    bookId: opts?.bookId,
+    limit: opts?.bookId != null ? 1 : CLAIM_BATCH_LIMIT,
   });
   if (!claimed.available || !claimed.result) return null;
   return {
