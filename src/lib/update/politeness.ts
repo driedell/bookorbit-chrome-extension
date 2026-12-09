@@ -19,7 +19,9 @@ export {
   parseRetryAfterMs,
 };
 
-export async function gapBeforeNextFetch(ms: number = FFN_CHAPTER_GAP_MS): Promise<void> {
+export async function gapBeforeNextFetch(
+  ms: number = FFN_CHAPTER_GAP_MS,
+): Promise<void> {
   if (ms > 0) await sleep(ms);
 }
 
@@ -32,7 +34,11 @@ export type FetchAttemptFn<T> = () => Promise<T>;
 export async function fetchWithUpdatePoliteness<T>(
   attempt: FetchAttemptFn<T>,
   opts?: {
-    onWait?: (waitMs: number, failedAttempt: number, rateLimited: boolean) => void;
+    onWait?: (
+      waitMs: number,
+      failedAttempt: number,
+      rateLimited: boolean,
+    ) => void;
     isRateLimited?: (err: unknown) => boolean;
     retryAfterMsFromError?: (err: unknown) => number | undefined;
   },
@@ -48,7 +54,8 @@ export async function fetchWithUpdatePoliteness<T>(
       const waitMs = ffnRetryBackoffMs(n, { retryAfterMs });
       const rateLimited =
         opts?.isRateLimited?.(err) ??
-        (err instanceof Error && (/\(429\)/.test(err.message) || /rate.?limit/i.test(err.message)));
+        (err instanceof Error &&
+          (/\(429\)/.test(err.message) || /rate.?limit/i.test(err.message)));
       opts?.onWait?.(waitMs, n, rateLimited);
       await sleep(waitMs);
     }
@@ -56,7 +63,7 @@ export async function fetchWithUpdatePoliteness<T>(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-/** Stable sort key: AO3 first, then FFN, then Wattpad, then unknown. */
+/** Stable sort key: AO3 first, then FFN, then Wattpad, then Royal Road, then unknown. */
 export function sourcePollOrder(source: string | undefined): number {
   switch (source) {
     case "ao3":
@@ -65,6 +72,8 @@ export function sourcePollOrder(source: string | undefined): number {
       return 1;
     case "wattpad":
       return 2;
+    case "royalroad":
+      return 3;
     default:
       return 9;
   }

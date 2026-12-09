@@ -13,51 +13,67 @@
         <h1>Options</h1>
         <p class="lede">
           Connect with a BookOrbit write API key. This extension owns
-          <strong>Scan FanFics</strong> light-meta (browser cookies) and 1-click Send.
-          Send gathers EPUB in this extension for AO3, FFN (FicHub), and Wattpad, then uploads.
-          Nest owns watches / Pull queue UX; Upload modal Import from Link may stay Nest-side.
+          <strong>Scan FanFics</strong> light-meta (browser cookies), 1-click
+          Send, and Pull EPUB. Send/Pull gather EPUB here for AO3, FFN (FicHub),
+          Wattpad, and Royal Road, then upload. Nest owns watches / Pull queue
+          UX; Upload modal Import from Link may stay Nest-side.
         </p>
       </header>
 
       <section class="card recommend" aria-labelledby="library-rec-title">
-        <h2 id="library-rec-title">Recommendation: Use a separate FanFics library</h2>
+        <h2 id="library-rec-title">
+          Recommendation: Use a separate FanFics library
+        </h2>
         <p>
-          Fanfic works need different custom fields (Link, Warnings, Relationships, Complete, etc.)
-          than normal books. Keep them in their own library so those fields do not clutter your
-          main collection.
+          Fanfic works need different custom fields (Link, Warnings,
+          Relationships, Complete, etc.) than normal books. Keep them in their
+          own library so those fields do not clutter your main collection.
         </p>
         <p class="howto">
-          In BookOrbit: <strong>Settings → Libraries</strong> → create a new library (e.g.
-          “FanFics”). Then set it as the default destination below, and scope your API key to that
-          library when you create the key.
+          In BookOrbit: <strong>Settings → Libraries</strong> → create a new
+          library (e.g. “FanFics”). Then set it as the default destination
+          below, and scope your API key to that library when you create the key.
         </p>
       </section>
 
       <section class="card guidance" aria-labelledby="key-guide-title">
         <h2 id="key-guide-title">API key + remote base URL</h2>
         <p>
-          In BookOrbit open <strong>Settings → API keys → Create API key</strong>. Use
+          In BookOrbit open
+          <strong>Settings → API keys → Create API key</strong>. Use
           <strong>Write access</strong> (not read-only).
         </p>
         <ul>
-          <li><strong>Upload books</strong> — required for Send (browser EPUB upload)</li>
-          <li><strong>Edit metadata</strong> — required for title, series, Link, tags after upload</li>
-          <li><strong>Delete books</strong> — recommended to overwrite an existing Link match</li>
           <li>
-            <strong>Manage libraries</strong> (recommended) — lets BookOrbit auto-create fanfic
-            custom fields on import
+            <strong>Upload books</strong> — required for Send (browser EPUB
+            upload)
+          </li>
+          <li>
+            <strong>Edit metadata</strong> — required for title, series, Link,
+            tags after upload
+          </li>
+          <li>
+            <strong>Delete books</strong> — recommended to overwrite an existing
+            Link match
+          </li>
+          <li>
+            <strong>Manage libraries</strong> (recommended) — lets BookOrbit
+            auto-create fanfic custom fields on import
           </li>
         </ul>
         <p class="tip">
-          <strong>Base URL</strong> may be local (<code>http://127.0.0.1:3001</code>) or a
-          <strong>public tunnel / VPS HTTPS URL</strong> pointing at Nest. Auth is the pasted API
-          key. Browser and Nest need not be co-located — same-machine is only required when the
-          base URL is localhost (a remote browser cannot reach your loopback).
+          <strong>Base URL</strong> may be local
+          (<code>http://127.0.0.1:3001</code>) or a
+          <strong>public tunnel / VPS HTTPS URL</strong> pointing at Nest. Auth
+          is the pasted API key. Browser and Nest need not be co-located —
+          same-machine is only required when the base URL is localhost (a remote
+          browser cannot reach your loopback).
         </p>
         <p class="tip">
-          <strong>Scope the key</strong> to only the library you want fanfics uploaded to (for
-          example FanFics). Under library access choose <strong>Only some libraries</strong> and
-          leave every other library unchecked.
+          <strong>Scope the key</strong> to only the library you want fanfics
+          uploaded to (for example FanFics). Under library access choose
+          <strong>Only some libraries</strong> and leave every other library
+          unchecked.
         </p>
       </section>
 
@@ -73,8 +89,9 @@
           />
         </label>
         <p class="hint">
-          Localhost for test stack, or Cloudflare tunnel / VPS public URL for remote Nest. Save &amp;
-          Test connection to grant host permission for that origin.
+          Localhost for test stack, or Cloudflare tunnel / VPS public URL for
+          remote Nest. Save &amp; Test connection to grant host permission for
+          that origin.
         </p>
         <label>
           API key
@@ -89,45 +106,62 @@
 
         <h2 class="section-title">Default library</h2>
         <p class="hint">
-          The popup always sends to this library. Folder is chosen in the popup (and remembered).
+          The popup always sends to this library. Folder is chosen in the popup
+          (and remembered).
         </p>
         <label>
           Library
           <select id="library" disabled>
-            <option value="">Save &amp; test connection to load libraries…</option>
+            <option value="">
+              Save &amp; test connection to load libraries…
+            </option>
           </select>
         </label>
 
         <div class="row">
           <button type="submit" id="save">Save</button>
-          <button type="button" id="test" class="secondary">Test connection</button>
+          <button type="button" id="test" class="secondary">
+            Test connection
+          </button>
         </div>
 
         <h2 class="section-title">Defaults on Send</h2>
         <p class="hint">
-          Applied when you Send a work URL. The popup can override these per send.
-          <strong>Scan FanFics</strong> light-meta runs in this extension; Nest owns Pull after an
-          update is reported (AO3 Pull after update may later use browser EPUB too).
+          Applied when you Send a work URL. The popup can override these per
+          send.
+          <strong>Scan FanFics</strong> light-meta and Pull EPUB both run in
+          this extension (AO3 / FFN / Wattpad / Royal Road). Nest owns watches
+          and Pull enqueue.
         </p>
         <fieldset class="send-defaults">
           <legend>Watch defaults</legend>
           <label class="bo-toggle-row">
             <span class="bo-toggle">
-              <input type="checkbox" id="defaultWatch" class="bo-toggle__input" checked />
+              <input
+                type="checkbox"
+                id="defaultWatch"
+                class="bo-toggle__input"
+                checked
+              />
               <span class="bo-toggle__ui" aria-hidden="true"></span>
             </span>
             <span class="bo-toggle__label">Watch for updates</span>
           </label>
           <label class="bo-toggle-row">
             <span class="bo-toggle">
-              <input type="checkbox" id="defaultAutoPull" class="bo-toggle__input" />
+              <input
+                type="checkbox"
+                id="defaultAutoPull"
+                class="bo-toggle__input"
+              />
               <span class="bo-toggle__ui" aria-hidden="true"></span>
             </span>
             <span class="bo-toggle__label">Automatically pull updates</span>
           </label>
           <p class="hint">
-            Auto-pull requires Watch. When both are on, Nest queues a Pull after this extension
-            reports an advance via report-update — the extension does not scrape chapters for Pull.
+            Auto-pull requires Watch. When both are on, Nest queues a Pull after
+            this extension reports an advance via report-update; this extension
+            then scrapes and uploads the EPUB.
           </p>
         </fieldset>
       </form>

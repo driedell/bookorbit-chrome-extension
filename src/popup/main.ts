@@ -1,5 +1,9 @@
 import { BookOrbitClient } from "../lib/bookorbit/client";
-import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
+import {
+  ensureHostPermission,
+  loadSettings,
+  saveSettings,
+} from "../lib/bookorbit/settings";
 import type { UploadCapabilitiesLibrary } from "../lib/bookorbit/types";
 import { sendLinkToBookOrbit, sendWorkToBookOrbit } from "../lib/send/pipeline";
 import { detectWorkPage } from "../lib/sites/detect";
@@ -93,7 +97,10 @@ function syncAutoPullToggle() {
   if (!watchOn) autoPullUpdatesEl.checked = false;
 }
 
-function selectedWatchPrefs(): { enableFanficWatch: boolean; autoPull: boolean } {
+function selectedWatchPrefs(): {
+  enableFanficWatch: boolean;
+  autoPull: boolean;
+} {
   const enableFanficWatch = Boolean(watchUpdatesEl?.checked);
   const autoPull = enableFanficWatch && Boolean(autoPullUpdatesEl?.checked);
   return { enableFanficWatch, autoPull };
@@ -131,9 +138,15 @@ function renderPreview(work: WorkSnapshot) {
   if (metaEl) {
     const chapterCount = work.chapters?.length ?? 0;
     const bits = [
-      chapterCount ? `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}` : "",
+      chapterCount
+        ? `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}`
+        : "",
       work.wordCount ? `${work.wordCount.toLocaleString()} words` : "",
-      work.complete === true ? "Complete" : work.complete === false ? "In progress" : "",
+      work.complete === true
+        ? "Complete"
+        : work.complete === false
+          ? "In progress"
+          : "",
     ].filter(Boolean);
     metaEl.textContent = bits.join(" · ");
   }
@@ -153,7 +166,12 @@ function renderSeriesPreview(series: SeriesSnapshot) {
   if (sourceEl) sourceEl.textContent = siteLabel;
   if (titleEl) titleEl.textContent = series.seriesName;
   if (authorsEl) authorsEl.textContent = `${series.works.length} works`;
-  if (metaEl) metaEl.textContent = series.works.map((w) => w.title).slice(0, 5).join(", ") + (series.works.length > 5 ? "…" : "");
+  if (metaEl)
+    metaEl.textContent =
+      series.works
+        .map((w) => w.title)
+        .slice(0, 5)
+        .join(", ") + (series.works.length > 5 ? "…" : "");
   if (summaryEl) summaryEl.textContent = series.summary || "";
   if (scrapeWarningsEl) {
     if (series.scrapeWarnings?.length) {
@@ -177,7 +195,10 @@ async function persistSelectedFolder() {
   await saveSettings({ lastFolderId: selectedFolderId() });
 }
 
-function renderDestination(lib: UploadCapabilitiesLibrary, preferredFolderId: number | null) {
+function renderDestination(
+  lib: UploadCapabilitiesLibrary,
+  preferredFolderId: number | null,
+) {
   if (destinationText) destinationText.textContent = lib.name;
   if (!folderEl) return;
   folderEl.innerHTML = "";
@@ -191,7 +212,10 @@ function renderDestination(lib: UploadCapabilitiesLibrary, preferredFolderId: nu
     opt.textContent = folder.name;
     folderEl.appendChild(opt);
   }
-  if (preferredFolderId && (lib.folders ?? []).some((f) => f.id === preferredFolderId)) {
+  if (
+    preferredFolderId &&
+    (lib.folders ?? []).some((f) => f.id === preferredFolderId)
+  ) {
     folderEl.value = String(preferredFolderId);
   }
   show(destinationEl);
@@ -200,7 +224,9 @@ function renderDestination(lib: UploadCapabilitiesLibrary, preferredFolderId: nu
 async function resolveDestination() {
   const settings = await loadSettings();
   if (!settings.apiKey.trim()) {
-    throw new Error("No API key. Open Options and paste a BookOrbit write API key.");
+    throw new Error(
+      "No API key. Open Options and paste a BookOrbit write API key.",
+    );
   }
   await ensureHostPermission(settings.baseUrl);
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
@@ -210,7 +236,9 @@ async function resolveDestination() {
   }
   const caps = await client.getUploadCapabilities();
   const libraries = caps.libraries.filter(
-    (l) => !l.allowedFormats.length || l.allowedFormats.map((f) => f.toLowerCase()).includes("epub"),
+    (l) =>
+      !l.allowedFormats.length ||
+      l.allowedFormats.map((f) => f.toLowerCase()).includes("epub"),
   );
   const lib = libraries.find((l) => l.id === settings.lastLibraryId);
   if (!lib) {
@@ -220,7 +248,10 @@ async function resolveDestination() {
   }
   libraryId = lib.id;
   renderDestination(lib, settings.lastFolderId ?? null);
-  applyWatchDefaults(settings.defaultWatchForUpdates, settings.defaultAutoPullUpdates);
+  applyWatchDefaults(
+    settings.defaultWatchForUpdates,
+    settings.defaultAutoPullUpdates,
+  );
 }
 
 async function scrapeActiveWork(tabId: number): Promise<WorkSnapshot> {
@@ -229,7 +260,9 @@ async function scrapeActiveWork(tabId: number): Promise<WorkSnapshot> {
     includeChapterHtml: true,
   });
   if (!fullRes.ok || !("snapshot" in fullRes) || !fullRes.snapshot) {
-    throw new Error(!fullRes.ok ? fullRes.error : "Failed to read chapters from this tab");
+    throw new Error(
+      !fullRes.ok ? fullRes.error : "Failed to read chapters from this tab",
+    );
   }
   snapshot = fullRes.snapshot;
   renderPreview(snapshot);
@@ -252,7 +285,10 @@ async function handleSendClick() {
   const detected = detectWorkPage(pageUrl);
   const isAo3 = detected?.source === "ao3";
   const usesBrowserScrape =
-    pageKind === "series" || detected?.source === "ao3" || detected?.source === "wattpad";
+    pageKind === "series" ||
+    detected?.source === "ao3" ||
+    detected?.source === "wattpad" ||
+    detected?.source === "royalroad";
 
   sendInFlight = true;
   sendBtn.disabled = true;
@@ -266,8 +302,10 @@ async function handleSendClick() {
         : "Fetching chapters…";
 
   const onScrapeProgress = (message: ExtensionMessage) => {
-    if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters") return;
-    if (progressText) progressText.textContent = message.detail || "Fetching chapters…";
+    if (message.type !== "SEND_PROGRESS" || message.stage !== "chapters")
+      return;
+    if (progressText)
+      progressText.textContent = message.detail || "Fetching chapters…";
     if (typeof message.percent === "number" && barFill) {
       const base = usesBrowserScrape ? 0 : 40;
       const scale = usesBrowserScrape ? 0.5 : 0.3;
@@ -290,7 +328,9 @@ async function handleSendClick() {
         includeChapterHtml: true,
       });
       if (!fullRes.ok || !("series" in fullRes) || !fullRes.works?.length) {
-        throw new Error(!fullRes.ok ? fullRes.error : "Failed to fetch series works");
+        throw new Error(
+          !fullRes.ok ? fullRes.error : "Failed to fetch series works",
+        );
       }
       seriesSnapshot = fullRes.series;
       const works = fullRes.works;
@@ -302,7 +342,11 @@ async function handleSendClick() {
       let anyMetaFail = false;
 
       for (let i = 0; i < works.length; i++) {
-        const work = applySeriesMembershipFromSnapshot(works[i]!, seriesSnapshot, i);
+        const work = applySeriesMembershipFromSnapshot(
+          works[i]!,
+          seriesSnapshot,
+          i,
+        );
         if (!work.seriesName || !work.seriesIndex) {
           throw new Error(
             `Refusing to upload “${work.title}” without seriesName/seriesIndex (series batch).`,
@@ -322,7 +366,9 @@ async function handleSendClick() {
             if (typeof percent === "number") {
               const slice = 50 / works.length;
               barFill.style.width = `${Math.round(
-                50 + (i / works.length) * 50 + (Math.min(100, Math.max(0, percent)) / 100) * slice,
+                50 +
+                  (i / works.length) * 50 +
+                  (Math.min(100, Math.max(0, percent)) / 100) * slice,
               )}%`;
             }
           },
@@ -330,7 +376,9 @@ async function handleSendClick() {
         bookIds.push(result.bookId);
         if (result.overwritten) anyOverwrite = true;
         if (result.metadataFailed) anyMetaFail = true;
-        notes.push(...result.metadataWarnings.map((w) => `${work.title}: ${w}`));
+        notes.push(
+          ...result.metadataWarnings.map((w) => `${work.title}: ${w}`),
+        );
         if (result.overwritten) {
           notes.push(`${work.title}: updated existing book (Link match).`);
         }
@@ -339,7 +387,8 @@ async function handleSendClick() {
       barFill.style.width = "100%";
       hide(progressEl);
       if (bookIdEl) bookIdEl.textContent = bookIds.join(", ");
-      if (metaWarningsEl) metaWarningsEl.textContent = notes.filter(Boolean).join(" ") || "";
+      if (metaWarningsEl)
+        metaWarningsEl.textContent = notes.filter(Boolean).join(" ") || "";
       show(successEl);
       if (statusEl) {
         statusEl.textContent = anyMetaFail
@@ -355,7 +404,7 @@ async function handleSendClick() {
       throw new Error("Series Send is supported for AO3 series pages only.");
     }
 
-    // Single work: browser gathers EPUB (AO3/Wattpad scrape; FFN FicHub → scrape fallback).
+    // Single work: browser gathers EPUB (AO3/Wattpad/Royal Road scrape; FFN FicHub → scrape fallback).
     const url = snapshot?.sourceUrl || pageUrl;
     progressText.textContent =
       detected?.source === "ffn"
@@ -389,7 +438,9 @@ async function handleSendClick() {
       result.browserEpub && !result.fichub
         ? "EPUB built in the browser from chapter HTML."
         : "",
-      result.metadataFailed ? "EPUB uploaded, but metadata update failed — see details below." : "",
+      result.metadataFailed
+        ? "EPUB uploaded, but metadata update failed — see details below."
+        : "",
       ...(snapshot?.scrapeWarnings || []),
       ...result.metadataWarnings,
     ].filter(Boolean);
@@ -442,7 +493,7 @@ async function init() {
     if (!detected) {
       if (statusEl) {
         statusEl.textContent =
-          "Open an AO3 work/series, FanFiction.net, or Wattpad story page to send.";
+          "Open an AO3 work/series, FanFiction.net, Wattpad, or Royal Road fiction page to send.";
       }
       return;
     }
@@ -482,7 +533,9 @@ async function init() {
     if (statusEl) statusEl.textContent = "Loading destination…";
     await resolveDestination();
     const warnings =
-      pageKind === "series" ? seriesSnapshot?.scrapeWarnings : snapshot?.scrapeWarnings;
+      pageKind === "series"
+        ? seriesSnapshot?.scrapeWarnings
+        : snapshot?.scrapeWarnings;
     if (statusEl) {
       statusEl.textContent = warnings?.length
         ? "Ready — review warnings before sending."

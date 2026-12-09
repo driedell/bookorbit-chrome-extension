@@ -5,6 +5,13 @@ import {
   scrapeWorkMetadataFromDocument,
 } from "../../content/ao3/scrape";
 import { parseFfnMetaLine } from "../../content/ffn/meta";
+import {
+  fictionStatusComplete,
+  latestChapterDate,
+  parseRoyalRoadChaptersJson,
+  royalRoadCanonicalUrl,
+  royalRoadFictionId,
+} from "../../content/royalroad/parse";
 import { canonicalWorkUrl } from "../sites/canonical-url";
 import { detectWorkPage } from "../sites/detect";
 import { textContent } from "../sites/dom";
@@ -27,14 +34,22 @@ type WattpadStoryLight = {
 };
 
 function wattpadWordCount(story: WattpadStoryLight): number | undefined {
-  if (typeof story.length === "number" && Number.isFinite(story.length) && story.length > 0) {
+  if (
+    typeof story.length === "number" &&
+    Number.isFinite(story.length) &&
+    story.length > 0
+  ) {
     return Math.round(story.length);
   }
   const parts = story.parts || [];
   let sum = 0;
   let any = false;
   for (const p of parts) {
-    if (typeof p.wordCount === "number" && Number.isFinite(p.wordCount) && p.wordCount > 0) {
+    if (
+      typeof p.wordCount === "number" &&
+      Number.isFinite(p.wordCount) &&
+      p.wordCount > 0
+    ) {
       sum += Math.round(p.wordCount);
       any = true;
     }
@@ -42,7 +57,9 @@ function wattpadWordCount(story: WattpadStoryLight): number | undefined {
   return any && sum > 0 ? sum : undefined;
 }
 
-function wattpadLatestChapterDate(story: WattpadStoryLight): string | undefined {
+function wattpadLatestChapterDate(
+  story: WattpadStoryLight,
+): string | undefined {
   const partDates = (story.parts || [])
     .flatMap((p) => [p.modifyDate, p.createDate])
     .filter((d): d is string => Boolean(d && String(d).trim()));
@@ -70,8 +87,15 @@ function wattpadStoryId(url: string): string {
   throw new Error("Wattpad light check needs a /story/{id} URL");
 }
 
+function royalRoadId(url: string): string {
+  return royalRoadFictionId(url);
+}
+
 /** Light meta from an already-parsed AO3 work document. */
-export function lightMetaFromAo3Document(doc: Document, pageUrl: string): LightMetaSnapshot {
+export function lightMetaFromAo3Document(
+  doc: Document,
+  pageUrl: string,
+): LightMetaSnapshot {
   const snap = scrapeWorkMetadataFromDocument(doc, pageUrl);
   const { updatedAt } = parseAo3PublicationDates(doc);
   return {
@@ -87,7 +111,10 @@ export function lightMetaFromAo3Document(doc: Document, pageUrl: string): LightM
 }
 
 /** Light meta from an FFN story profile document. */
-export function lightMetaFromFfnDocument(doc: Document, pageUrl: string): LightMetaSnapshot {
+export function lightMetaFromFfnDocument(
+  doc: Document,
+  pageUrl: string,
+): LightMetaSnapshot {
   const externalId = ffnStoryId(pageUrl);
   const profile = doc.querySelector("#profile_top");
   if (!profile) {
@@ -96,7 +123,10 @@ export function lightMetaFromFfnDocument(doc: Document, pageUrl: string): LightM
 
   const title =
     textContent(profile.querySelector("b.xcontrast_txt, b")) ||
-    textContent(doc.querySelector("title")).replace(/\s*\|\s*FanFiction$/i, "") ||
+    textContent(doc.querySelector("title")).replace(
+      /\s*\|\s*FanFiction$/i,
+      "",
+    ) ||
     "Untitled";
 
   const metaEl =
@@ -106,7 +136,9 @@ export function lightMetaFromFfnDocument(doc: Document, pageUrl: string): LightM
     );
   const meta = parseFfnMetaLine(textContent(metaEl));
 
-  const select = doc.querySelector<HTMLSelectElement>("#chap_select, select[name='chapter']");
+  const select = doc.querySelector<HTMLSelectElement>(
+    "#chap_select, select[name='chapter']",
+  );
   const selectCount = select?.options?.length ?? 0;
   const chapterCount = Math.max(meta.chapters || 0, selectCount, 1);
 
@@ -123,18 +155,65 @@ export function lightMetaFromFfnDocument(doc: Document, pageUrl: string): LightM
 }
 
 /** Map Wattpad story API JSON → light meta (SW-safe; no DOM). */
-export function lightMetaFromWattpadStory(story: WattpadStoryLight): LightMetaSnapshot {
+export function lightMetaFromWattpadStory(
+  story: WattpadStoryLight,
+): LightMetaSnapshot {
   const externalId = String(story.id);
   const partCount = story.parts?.length ?? story.numParts ?? 0;
   return {
     source: "wattpad",
-    sourceUrl: canonicalWorkUrl("wattpad", `https://www.wattpad.com/story/${externalId}`, externalId),
+    sourceUrl: canonicalWorkUrl(
+      "wattpad",
+      `https://www.wattpad.com/story/${externalId}`,
+      externalId,
+    ),
     externalId,
     title: story.title,
     chapterCount: Math.max(1, partCount),
-    updatedAt: wattpadLatestChapterDate(story) || story.modifyDate || story.createDate,
+    updatedAt:
+      wattpadLatestChapterDate(story) || story.modifyDate || story.createDate,
     wordCount: wattpadWordCount(story),
     complete: story.completed,
+  };
+}
+
+/** Light meta from a Royal Road fiction document (window.chapters preferred). */
+export function lightMetaFromRoyalRoadDocument(
+  doc: Document,
+  pageUrl: string,
+): LightMetaSnapshot {
+  const externalId = royalRoadId(pageUrl);
+  const scripts = Array.from(doc.querySelectorAll("script"))
+    .map((s) => s.textContent || "")
+    .join("\n");
+  const chapters = parseRoyalRoadChaptersJson(scripts);
+  const title =
+    textContent(doc.querySelector("h1.font-white, h1")) ||
+    textContent(doc.querySelector("title")).replace(
+      /\s*\|\s*Royal Road$/i,
+      "",
+    ) ||
+    "Untitled";
+
+  let chapterCount = chapters.length;
+  if (!chapterCount) {
+    const label = Array.from(doc.querySelectorAll(".label"))
+      .map((l) => textContent(l))
+      .find((t) => /\d+\s+Chapters?/i.test(t));
+    const m = label?.match(/(\d+)\s+Chapters?/i);
+    chapterCount = m
+      ? Number(m[1])
+      : doc.querySelectorAll("#chapters tbody tr").length;
+  }
+
+  return {
+    source: "royalroad",
+    sourceUrl: royalRoadCanonicalUrl(externalId),
+    externalId,
+    title,
+    chapterCount: Math.max(1, chapterCount),
+    updatedAt: latestChapterDate(chapters),
+    complete: fictionStatusComplete(doc),
   };
 }
 
@@ -152,11 +231,15 @@ export function lightMetaFromDocument(
       return lightMetaFromAo3Document(doc, pageUrl);
     case "ffn":
       return lightMetaFromFfnDocument(doc, pageUrl);
+    case "royalroad":
+      return lightMetaFromRoyalRoadDocument(doc, pageUrl);
     case "wattpad":
-      throw new Error("Wattpad light meta uses JSON API, not HTML document parse");
+      throw new Error(
+        "Wattpad light meta uses JSON API, not HTML document parse",
+      );
     default:
       throw new Error(`Unsupported source: ${source}`);
   }
 }
 
-export { ao3WorkId, ffnStoryId, wattpadStoryId };
+export { ao3WorkId, ffnStoryId, wattpadStoryId, royalRoadId };

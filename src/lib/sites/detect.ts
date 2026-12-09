@@ -8,7 +8,9 @@ export interface DetectedWorkPage {
   kind: DetectedPageKind;
 }
 
-export function detectWorkPage(url: string | undefined): DetectedWorkPage | null {
+export function detectWorkPage(
+  url: string | undefined,
+): DetectedWorkPage | null {
   if (!url) return null;
   let u: URL;
   try {
@@ -42,6 +44,10 @@ export function detectWorkPage(url: string | undefined): DetectedWorkPage | null
     if (/^\/\d+(?:-|$)/.test(u.pathname)) {
       return { source: "wattpad", label: "Wattpad", kind: "work" };
     }
+  }
+
+  if (host === "royalroad.com" && /\/fiction\/\d+/.test(u.pathname)) {
+    return { source: "royalroad", label: "Royal Road", kind: "work" };
   }
 
   return null;

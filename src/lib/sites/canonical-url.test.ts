@@ -37,6 +37,17 @@ describe("canonicalWorkUrl", () => {
     ).toBe("https://www.wattpad.com/story/418462564");
   });
 
+  it("normalizes Royal Road chapter URLs to /fiction/{id}", () => {
+    expect(
+      canonicalWorkUrl(
+        "royalroad",
+        "https://www.royalroad.com/fiction/196770/dancing-with-malfoy/chapter/4076716/chapter-1",
+      ),
+    ).toBe("https://www.royalroad.com/fiction/196770");
+    expect(
+      canonicalWorkUrl("royalroad", "https://www.royalroad.com/fiction/196770/dancing-with-malfoy"),
+    ).toBe("https://www.royalroad.com/fiction/196770");
+  });
 });
 
 describe("withCanonicalSourceUrl", () => {

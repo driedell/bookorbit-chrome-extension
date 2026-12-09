@@ -7,7 +7,7 @@ const OFFSCREEN_REASONS: chrome.offscreen.Reason[] = [
   "DOM_SCRAPING" as chrome.offscreen.Reason,
 ];
 const OFFSCREEN_JUSTIFICATION =
-  "Parse AO3 / FanFiction.net HTML (and Wattpad JSON) for fanfic light checks and quiet AO3 Pull scrapes without a foreground tab.";
+  "Parse AO3 / FanFiction.net / Royal Road HTML (and Wattpad JSON) for fanfic light checks and quiet AO3 Pull scrapes without a foreground tab.";
 
 export class OffscreenUnsupportedError extends Error {
   readonly code = "UNSUPPORTED_OFFSCREEN" as const;
@@ -46,9 +46,14 @@ export async function ensureOffscreenDocument(): Promise<void> {
   }
 }
 
-export async function offscreenLightMeta(url: string): Promise<LightMetaSnapshot> {
+export async function offscreenLightMeta(
+  url: string,
+): Promise<LightMetaSnapshot> {
   await ensureOffscreenDocument();
-  const res = await chrome.runtime.sendMessage({ type: "OFFSCREEN_LIGHT_META", url });
+  const res = await chrome.runtime.sendMessage({
+    type: "OFFSCREEN_LIGHT_META",
+    url,
+  });
   if (!res?.ok) {
     throw new Error(res?.error || "Offscreen light meta failed");
   }
@@ -88,10 +93,15 @@ export async function offscreenFullScrape(
   chrome.runtime.onMessage.addListener(listener);
 
   try {
-    const res = await chrome.runtime.sendMessage({ type: "OFFSCREEN_FULL_SCRAPE", url });
+    const res = await chrome.runtime.sendMessage({
+      type: "OFFSCREEN_FULL_SCRAPE",
+      url,
+    });
     if (!res?.ok) {
       if (res?.code === "UNSUPPORTED_OFFSCREEN") {
-        throw new OffscreenUnsupportedError(res.error || "Offscreen full scrape unsupported");
+        throw new OffscreenUnsupportedError(
+          res.error || "Offscreen full scrape unsupported",
+        );
       }
       throw new Error(res?.error || "Offscreen full scrape failed");
     }

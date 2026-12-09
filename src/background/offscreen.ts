@@ -2,6 +2,7 @@ import { scrapeWorkWithChaptersFromDocument } from "../content/ao3/scrape";
 import {
   lightMetaFromAo3Document,
   lightMetaFromFfnDocument,
+  lightMetaFromRoyalRoadDocument,
   lightMetaFromWattpadStory,
   sourceFromLinkUrl,
   wattpadStoryId,
@@ -20,7 +21,12 @@ type OffscreenResponse =
   | { ok: true; snapshot: WorkSnapshot; mode: "offscreen" }
   | { ok: false; error: string; code?: "UNSUPPORTED_OFFSCREEN" };
 
-function emitScrapeProgress(detail: string, percent?: number, current?: number, total?: number): void {
+function emitScrapeProgress(
+  detail: string,
+  percent?: number,
+  current?: number,
+  total?: number,
+): void {
   try {
     void chrome.runtime
       .sendMessage({
@@ -82,8 +88,14 @@ async function lightMetaForUrl(url: string): Promise<LightMetaSnapshot> {
       createDate?: string;
       length?: number;
       numParts?: number;
-      parts?: Array<{ wordCount?: number; createDate?: string; modifyDate?: string }>;
-    }>(`https://www.wattpad.com/api/v3/stories/${id}?fields=${encodeURIComponent(fields)}`);
+      parts?: Array<{
+        wordCount?: number;
+        createDate?: string;
+        modifyDate?: string;
+      }>;
+    }>(
+      `https://www.wattpad.com/api/v3/stories/${id}?fields=${encodeURIComponent(fields)}`,
+    );
     return lightMetaFromWattpadStory(story);
   }
 
@@ -91,6 +103,9 @@ async function lightMetaForUrl(url: string): Promise<LightMetaSnapshot> {
   const doc = new DOMParser().parseFromString(html, "text/html");
   if (source === "ao3") {
     return lightMetaFromAo3Document(doc, url);
+  }
+  if (source === "royalroad") {
+    return lightMetaFromRoyalRoadDocument(doc, url);
   }
   return lightMetaFromFfnDocument(doc, url);
 }
@@ -126,38 +141,47 @@ async function fullScrapeForUrl(url: string): Promise<WorkSnapshot> {
   );
 }
 
-chrome.runtime.onMessage.addListener((message: OffscreenRequest, _sender, sendResponse) => {
-  if (
-    message?.type !== "OFFSCREEN_PING" &&
-    message?.type !== "OFFSCREEN_LIGHT_META" &&
-    message?.type !== "OFFSCREEN_FULL_SCRAPE"
-  ) {
-    return false;
-  }
-  void (async () => {
-    try {
-      if (message.type === "OFFSCREEN_PING") {
-        sendResponse({ ok: true, pong: true } satisfies OffscreenResponse);
-        return;
-      }
-      if (message.type === "OFFSCREEN_LIGHT_META") {
-        const meta = await lightMetaForUrl(message.url);
-        sendResponse({ ok: true, meta } satisfies OffscreenResponse);
-        return;
-      }
-      const snapshot = await fullScrapeForUrl(message.url);
-      sendResponse({ ok: true, snapshot, mode: "offscreen" } satisfies OffscreenResponse);
-    } catch (err) {
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code?: string }).code)
-          : undefined;
-      sendResponse({
-        ok: false,
-        error: err instanceof Error ? err.message : String(err),
-        code: code === "UNSUPPORTED_OFFSCREEN" ? "UNSUPPORTED_OFFSCREEN" : undefined,
-      } satisfies OffscreenResponse);
+chrome.runtime.onMessage.addListener(
+  (message: OffscreenRequest, _sender, sendResponse) => {
+    if (
+      message?.type !== "OFFSCREEN_PING" &&
+      message?.type !== "OFFSCREEN_LIGHT_META" &&
+      message?.type !== "OFFSCREEN_FULL_SCRAPE"
+    ) {
+      return false;
     }
-  })();
-  return true;
-});
+    void (async () => {
+      try {
+        if (message.type === "OFFSCREEN_PING") {
+          sendResponse({ ok: true, pong: true } satisfies OffscreenResponse);
+          return;
+        }
+        if (message.type === "OFFSCREEN_LIGHT_META") {
+          const meta = await lightMetaForUrl(message.url);
+          sendResponse({ ok: true, meta } satisfies OffscreenResponse);
+          return;
+        }
+        const snapshot = await fullScrapeForUrl(message.url);
+        sendResponse({
+          ok: true,
+          snapshot,
+          mode: "offscreen",
+        } satisfies OffscreenResponse);
+      } catch (err) {
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code?: string }).code)
+            : undefined;
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          code:
+            code === "UNSUPPORTED_OFFSCREEN"
+              ? "UNSUPPORTED_OFFSCREEN"
+              : undefined,
+        } satisfies OffscreenResponse);
+      }
+    })();
+    return true;
+  },
+);

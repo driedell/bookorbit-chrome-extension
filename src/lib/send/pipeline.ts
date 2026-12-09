@@ -1,15 +1,26 @@
 import { BookOrbitApiError, BookOrbitClient } from "../bookorbit/client";
 import { ensureFanficCustomFields } from "../bookorbit/fanfic-fields";
 import { LINK_FIELD_LABEL, mapWorkToMetadata } from "../bookorbit/metadata";
-import { ensureHostPermission, loadSettings, saveSettings } from "../bookorbit/settings";
+import {
+  ensureHostPermission,
+  loadSettings,
+  saveSettings,
+} from "../bookorbit/settings";
 import { REQUIRED_DELETE_PERMISSION } from "../bookorbit/types";
 import { buildEpub } from "../epub/builder";
 import { fetchFichubFfnEpub, FichubError } from "../fichub/client";
-import { canonicalWorkUrl, withCanonicalSourceUrl } from "../sites/canonical-url";
+import {
+  canonicalWorkUrl,
+  withCanonicalSourceUrl,
+} from "../sites/canonical-url";
 import { detectWorkPage } from "../sites/detect";
 import type { WorkSnapshot } from "../sites/types";
 
-export type ProgressFn = (stage: string, detail?: string, percent?: number) => void;
+export type ProgressFn = (
+  stage: string,
+  detail?: string,
+  percent?: number,
+) => void;
 
 export interface SendOptions {
   libraryId: number;
@@ -64,14 +75,20 @@ async function resolveExistingBookId(
 ): Promise<number | null> {
   if (linkFieldId) {
     try {
-      const page = await client.findBooksByCustomUrl(libraryId, linkFieldId, work.sourceUrl);
+      const page = await client.findBooksByCustomUrl(
+        libraryId,
+        linkFieldId,
+        work.sourceUrl,
+      );
       if (page.items[0]?.id != null) return page.items[0].id;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       warnings.push(`Could not search by Link URL (${msg}).`);
     }
   } else {
-    warnings.push(`No "${LINK_FIELD_LABEL}" field — cannot detect duplicates by Link.`);
+    warnings.push(
+      `No "${LINK_FIELD_LABEL}" field — cannot detect duplicates by Link.`,
+    );
   }
   return null;
 }
@@ -83,7 +100,13 @@ async function resolveExistingBookIdFallback(
   linkFieldId: number | undefined,
   warnings: string[],
 ): Promise<number | null> {
-  const byLink = await resolveExistingBookId(client, libraryId, work, linkFieldId, warnings);
+  const byLink = await resolveExistingBookId(
+    client,
+    libraryId,
+    work,
+    linkFieldId,
+    warnings,
+  );
   if (byLink != null) return byLink;
 
   try {
@@ -158,16 +181,29 @@ async function overwriteExisting(
 /**
  * Browser→upload Send: local EPUB build (or prebuilt FicHub blob) + BookOrbit upload + Watch.
  */
-export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuccess> {
-  const { libraryId, folderId, work: rawWork, onProgress, prebuiltEpub } = options;
+export async function sendWorkToBookOrbit(
+  options: SendOptions,
+): Promise<SendSuccess> {
+  const {
+    libraryId,
+    folderId,
+    work: rawWork,
+    onProgress,
+    prebuiltEpub,
+  } = options;
   const work = withCanonicalSourceUrl({ ...rawWork });
   const settings = await loadSettings();
   if (!settings.apiKey.trim()) {
-    throw new Error("No API key configured. Open Options and paste a BookOrbit write API key.");
+    throw new Error(
+      "No API key configured. Open Options and paste a BookOrbit write API key.",
+    );
   }
 
-  const watchEnabled = options.enableFanficWatch ?? settings.defaultWatchForUpdates ?? true;
-  const autoPull = watchEnabled && (options.autoPull ?? settings.defaultAutoPullUpdates ?? false);
+  const watchEnabled =
+    options.enableFanficWatch ?? settings.defaultWatchForUpdates ?? true;
+  const autoPull =
+    watchEnabled &&
+    (options.autoPull ?? settings.defaultAutoPullUpdates ?? false);
 
   onProgress?.("permissions", "Checking host access…");
   await ensureHostPermission(settings.baseUrl);
@@ -186,7 +222,9 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   if (!prebuiltEpub) {
     const chaptersReady = work.chapters.every((c) => Boolean(c.html?.trim()));
     if (!chaptersReady) {
-      throw new Error("Chapter HTML is missing. Refresh the work tab and open the popup again.");
+      throw new Error(
+        "Chapter HTML is missing. Refresh the work tab and open the popup again.",
+      );
     }
   }
 
@@ -198,7 +236,9 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     me.isSuperuser,
   ).catch(async (err) => {
     const msg = err instanceof Error ? err.message : String(err);
-    const fields = await client.listActiveCustomMetadataFields().catch(() => []);
+    const fields = await client
+      .listActiveCustomMetadataFields()
+      .catch(() => []);
     return {
       fields,
       created: [] as string[],
@@ -212,7 +252,9 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   const mapped = mapWorkToMetadata(work, libraryId, ensured.fields);
   mapped.warnings.push(...ensured.warnings);
   if (ensured.created.length) {
-    mapped.warnings.push(`Created custom fields: ${ensured.created.join(", ")}.`);
+    mapped.warnings.push(
+      `Created custom fields: ${ensured.created.join(", ")}.`,
+    );
   }
   if (ensured.enabled.length) {
     mapped.warnings.push(`Enabled on library: ${ensured.enabled.join(", ")}.`);
@@ -274,7 +316,11 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
       bookId = upload.bookId;
     } catch (err) {
       if (err instanceof BookOrbitApiError && err.status === 409) {
-        onProgress?.("lookup", "Upload conflict — looking up existing book…", 65);
+        onProgress?.(
+          "lookup",
+          "Upload conflict — looking up existing book…",
+          65,
+        );
         existingBookId = await resolveExistingBookIdFallback(
           client,
           libraryId,
@@ -301,7 +347,9 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
         );
         bookId = result.bookId;
         overwritten = result.overwritten;
-        mapped.warnings.push("Recovered from upload 409 by overwriting the matched existing book.");
+        mapped.warnings.push(
+          "Recovered from upload 409 by overwriting the matched existing book.",
+        );
       } else {
         throw err;
       }
@@ -325,14 +373,21 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
   }
 
   if (!metadataFailed && hasLinkUrl) {
-    onProgress?.("watch", watchEnabled ? "Updating Watch preferences…" : "Updating Watch…", 92);
+    onProgress?.(
+      "watch",
+      watchEnabled ? "Updating Watch preferences…" : "Updating Watch…",
+      92,
+    );
     try {
       if (watchEnabled) {
         const upserted = await client.upsertFanficWatch(bookId, {
           enabled: true,
           autoPull,
           site:
-            work.source === "ao3" || work.source === "ffn" || work.source === "wattpad"
+            work.source === "ao3" ||
+            work.source === "ffn" ||
+            work.source === "wattpad" ||
+            work.source === "royalroad"
               ? work.source
               : undefined,
         });
@@ -361,7 +416,10 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
     }
   }
 
-  await saveSettings({ lastLibraryId: libraryId, lastFolderId: folderId ?? null });
+  await saveSettings({
+    lastLibraryId: libraryId,
+    lastFolderId: folderId ?? null,
+  });
 
   onProgress?.(
     "done",
@@ -388,7 +446,7 @@ export async function sendWorkToBookOrbit(options: SendOptions): Promise<SendSuc
 
 async function requireScrapedWork(
   scrape: (() => Promise<WorkSnapshot>) | undefined,
-  expectedSource: "ao3" | "ffn" | "wattpad",
+  expectedSource: "ao3" | "ffn" | "wattpad" | "royalroad",
   reason: string,
 ): Promise<WorkSnapshot> {
   if (typeof scrape !== "function") {
@@ -419,11 +477,13 @@ function normalizeSendUrl(raw: string): string {
 
 /**
  * 1-click Send for a work URL — browser gathers EPUB, then uploads to BookOrbit.
- * - AO3 / Wattpad: extension scrape + local EPUB
+ * - AO3 / Wattpad / Royal Road: extension scrape + local EPUB
  * - FFN: FicHub EPUB first; on failure, browser scrape + local EPUB
  * Nest Import-from-Link is not used on this path.
  */
-export async function sendLinkToBookOrbit(options: SendFromLinkOptions): Promise<SendSuccess> {
+export async function sendLinkToBookOrbit(
+  options: SendFromLinkOptions,
+): Promise<SendSuccess> {
   const url = normalizeSendUrl(options.url);
   if (!url) throw new Error("No work URL to send.");
 
@@ -450,7 +510,10 @@ export async function sendLinkToBookOrbit(options: SendFromLinkOptions): Promise
         autoPull: options.autoPull,
       });
     } catch (err) {
-      const msg = err instanceof FichubError || err instanceof Error ? err.message : String(err);
+      const msg =
+        err instanceof FichubError || err instanceof Error
+          ? err.message
+          : String(err);
       onProgress?.(
         "fallback",
         `FicHub unavailable (${msg}). Scraping FanFiction.net in the browser…`,
@@ -495,6 +558,23 @@ export async function sendLinkToBookOrbit(options: SendFromLinkOptions): Promise
       scrape,
       "wattpad",
       "Wattpad Send needs a browser scrape (open the story page and use the popup).",
+    );
+    return sendWorkToBookOrbit({
+      libraryId,
+      folderId,
+      work,
+      onProgress,
+      enableFanficWatch: options.enableFanficWatch,
+      autoPull: options.autoPull,
+    });
+  }
+
+  if (detected.source === "royalroad") {
+    onProgress?.("scrape", "Reading Royal Road chapters in the browser…", 15);
+    const work = await requireScrapedWork(
+      scrape,
+      "royalroad",
+      "Royal Road Send needs a browser scrape (open the fiction page /fiction/{id} and use the popup).",
     );
     return sendWorkToBookOrbit({
       libraryId,

@@ -97,12 +97,13 @@ import { sendLinkToBookOrbit } from "./pipeline";
 import type { WorkSnapshot } from "../sites/types";
 import { FichubError } from "../fichub/client";
 
-function sampleWork(source: "ao3" | "ffn" | "wattpad", chapters = 3): WorkSnapshot {
-  const ids = { ao3: "12345", ffn: "11111990", wattpad: "999" } as const;
+function sampleWork(source: "ao3" | "ffn" | "wattpad" | "royalroad", chapters = 3): WorkSnapshot {
+  const ids = { ao3: "12345", ffn: "11111990", wattpad: "999", royalroad: "196770" } as const;
   const urls = {
     ao3: "https://archiveofourown.org/works/12345",
     ffn: "https://www.fanfiction.net/s/11111990/1/",
     wattpad: "https://www.wattpad.com/story/999",
+    royalroad: "https://www.royalroad.com/fiction/196770",
   } as const;
   return {
     source,
@@ -152,6 +153,18 @@ describe("sendLinkToBookOrbit browser→upload", () => {
     });
     expect(result.browserEpub).toBe(true);
     expect(result.fichub).toBeFalsy();
+  });
+
+  it("Royal Road: scrapes + uploads without Nest Import", async () => {
+    const result = await sendLinkToBookOrbit({
+      libraryId: 1,
+      url: "https://www.royalroad.com/fiction/196770/dancing-with-malfoy",
+      scrapeWork: async () => sampleWork("royalroad", 3),
+    });
+    expect(fetchFichubFfnEpub).not.toHaveBeenCalled();
+    expect(result.browserEpub).toBe(true);
+    expect(result.fichub).toBeFalsy();
+    expect(result.sourceUrl).toBe("https://www.royalroad.com/fiction/196770");
   });
 
   it("FFN: prefers FicHub EPUB then uploads", async () => {

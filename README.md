@@ -1,18 +1,18 @@
 ﻿# Send to BookOrbit
 
-Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, and **Wattpad** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
+Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, **Wattpad**, and **Royal Road** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
 
 ## Hybrid ownership (0.9.x)
 
-| Concern | Owner |
-| --- | --- |
-| **Scan FanFics** / light-meta detect (chapter count) | **This extension** (browser cookies) |
-| 1-click **Send** (all sites) | **Extension** gathers EPUB → BookOrbit upload APIs |
-| Send AO3 / Wattpad | Extension scrape + local `jszip` EPUB |
-| Send FFN | Extension → **FicHub** EPUB download; browser scrape+EPUB if FicHub fails |
-| Watches / baselines / Pull queue UX | **Nest** |
-| **Pull** / auto-pull EPUB | Nest today (FicHub FFN); AO3 Pull may need browser EPUB later |
-| Import from Link (Upload modal) | Nest optional server path (not used by extension Send) |
+| Concern                                              | Owner                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Scan FanFics** / light-meta detect (chapter count) | **This extension** (browser cookies)                                      |
+| 1-click **Send** (all sites)                         | **Extension** gathers EPUB → BookOrbit upload APIs                        |
+| Send AO3 / Wattpad / Royal Road                      | Extension scrape + local `jszip` EPUB                                     |
+| Send FFN                                             | Extension → **FicHub** EPUB download; browser scrape+EPUB if FicHub fails |
+| Watches / baselines / Pull queue UX                  | **Nest**                                                                  |
+| **Pull** / auto-pull EPUB                            | **Extension** (browser scrape/FicHub + upload); Nest enqueues only        |
+| Import from Link (Upload modal)                      | Nest optional server path (not used by extension Send)                    |
 
 Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` optional). The extension claims detect work when Nest ships `POST /fanfic-detect/claim`, otherwise loads `GET /fanfic-watches?enabled=true&libraryId=…`, runs offscreen light-meta, and `POST`s `report-update`.
 
@@ -20,7 +20,7 @@ Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` opt
 
 - Dark UI (popup + Options) matching BookOrbit’s teal accent
 - Options: base URL (localhost **or** tunnel/VPS), API key, default library, Watch/auto-pull Send defaults
-- Send builds/gathers EPUB in the extension for AO3, FFN, and Wattpad (no Nest Import on Send)
+- Send builds/gathers EPUB in the extension for AO3, FFN, Wattpad, and Royal Road (no Nest Import on Send)
 - Pref note: Nest AO3 Import 429 on large works → use extension browser EPUB Send
 - Scan re-claims Nest detect batches (limit 50) until empty so leftovers do not wait for the alarm
 - Validates the key with `GET /api/v1/auth/me`
@@ -65,16 +65,17 @@ npm run typecheck
 ## Permissions
 
 - `storage` — settings + last library/folder
-- `activeTab` / `tabs` — talk to the active fanfic tab
+- `activeTab` / `tabs` / `scripting` — talk to fanfic tabs (Royal Road chapter fallback)
 - `alarms` — Daily/Weekly Nest claim-backup detect wakes + 1-minute pending-Pull drain
 - `offscreen` — light-meta HTML/JSON parse + quiet AO3 Pull scrape without a visible tab
-- Hosts: AO3, FanFiction.net (www + m), Wattpad, **fichub.net** (FFN EPUB)
+- Hosts: AO3, FanFiction.net (www + m), Wattpad, **Royal Road**, **fichub.net** (FFN EPUB)
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` + `FANFIC_PULL_UPDATE`
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` + `FANFIC_PULL_WAKE`
 
 ## Out of scope (hybrid product path)
 
 - Nest-first happy-path Scan (extension owns light-meta)
 - Nest Import as extension Send path (Upload modal may still use Nest Import later)
 - Nest Pull EPUB scrape for happy path (extension owns browser EPUB Pull; Nest only enqueues)
+- Nest Royal Road site adapters (extension-only for RR EPUB)
 - Chrome Web Store packaging

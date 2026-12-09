@@ -4,7 +4,11 @@ import type { WorkSource } from "./types";
  * Canonical "chapter 1 / work" URL stored in BookOrbit's Link field.
  * Later-chapter pages normalize to the same work URL for overwrite matching.
  */
-export function canonicalWorkUrl(source: WorkSource, sourceUrl: string, externalId?: string): string {
+export function canonicalWorkUrl(
+  source: WorkSource,
+  sourceUrl: string,
+  externalId?: string,
+): string {
   let url: URL;
   try {
     url = new URL(sourceUrl);
@@ -33,6 +37,11 @@ export function canonicalWorkUrl(source: WorkSource, sourceUrl: string, external
       if (!storyId) return sourceUrl;
       return `https://www.wattpad.com/story/${storyId}`;
     }
+    case "royalroad": {
+      const id = externalId || url.pathname.match(/\/fiction\/(\d+)/)?.[1];
+      if (!id) return sourceUrl;
+      return `https://www.royalroad.com/fiction/${id}`;
+    }
     default:
       return sourceUrl;
   }
@@ -46,15 +55,21 @@ function fallbackFromId(source: WorkSource, externalId: string): string {
       return `https://www.fanfiction.net/s/${externalId}/1/`;
     case "wattpad":
       return `https://www.wattpad.com/story/${externalId}`;
+    case "royalroad":
+      return `https://www.royalroad.com/fiction/${externalId}`;
     default:
       return externalId;
   }
 }
 
 /** Apply canonical work URL onto a snapshot (mutates and returns it). */
-export function withCanonicalSourceUrl<T extends { source: WorkSource; sourceUrl: string; externalId: string }>(
-  snapshot: T,
-): T {
-  snapshot.sourceUrl = canonicalWorkUrl(snapshot.source, snapshot.sourceUrl, snapshot.externalId);
+export function withCanonicalSourceUrl<
+  T extends { source: WorkSource; sourceUrl: string; externalId: string },
+>(snapshot: T): T {
+  snapshot.sourceUrl = canonicalWorkUrl(
+    snapshot.source,
+    snapshot.sourceUrl,
+    snapshot.externalId,
+  );
   return snapshot;
 }

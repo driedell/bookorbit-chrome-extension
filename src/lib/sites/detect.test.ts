@@ -26,10 +26,26 @@ describe("detectWorkPage", () => {
     expect(detectWorkPage("https://www.wattpad.com/story/1")?.kind).toBe("work");
   });
 
+  it("detects Royal Road fiction and chapter URLs", () => {
+    expect(
+      detectWorkPage("https://www.royalroad.com/fiction/196770/dancing-with-malfoy"),
+    ).toEqual({
+      source: "royalroad",
+      label: "Royal Road",
+      kind: "work",
+    });
+    expect(
+      detectWorkPage(
+        "https://www.royalroad.com/fiction/196770/dancing-with-malfoy/chapter/4076716/chapter-1",
+      )?.source,
+    ).toBe("royalroad");
+  });
+
   it("rejects unrelated pages", () => {
     expect(detectWorkPage("https://www.wattpad.com/home")).toBeNull();
     expect(detectWorkPage("https://www.wattpad.com/user/foo")).toBeNull();
     expect(detectWorkPage("https://www.fanfiction.net/")).toBeNull();
+    expect(detectWorkPage("https://www.royalroad.com/home")).toBeNull();
     expect(detectWorkPage("https://example.com")).toBeNull();
   });
 });

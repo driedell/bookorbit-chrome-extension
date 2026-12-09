@@ -1,6 +1,15 @@
-import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
+import {
+  ensureHostPermission,
+  loadSettings,
+  saveSettings,
+} from "../lib/bookorbit/settings";
+import { scrapeRoyalRoadChaptersViaTabs } from "../lib/royalroad/tab-scrape";
 import { syncAllFanficAlarms } from "../lib/update/alarms";
-import { getPollStatus, runClaimPollBackup, runLightPoll } from "../lib/update/poll";
+import {
+  getPollStatus,
+  runClaimPollBackup,
+  runLightPoll,
+} from "../lib/update/poll";
 import { drainPendingPulls, wakeFanficPull } from "../lib/update/pull";
 import { readPullProgress } from "../lib/update/pull-progress";
 import {
@@ -13,7 +22,8 @@ import {
 const EXTENSION_VERSION = chrome.runtime.getManifest().version;
 
 function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
-  if (!message || typeof message !== "object" || !("type" in message)) return false;
+  if (!message || typeof message !== "object" || !("type" in message))
+    return false;
   const t = (message as { type: string }).type;
   return (
     t === "FANFIC_PING" ||
@@ -84,7 +94,8 @@ async function handleFanficMessage(
     case "FANFIC_SCAN": {
       // Accept immediately so BookOrbit UI is not blocked; run light-meta in background.
       const libraryId =
-        typeof message.libraryId === "number" && Number.isFinite(message.libraryId)
+        typeof message.libraryId === "number" &&
+        Number.isFinite(message.libraryId)
           ? message.libraryId
           : undefined;
       void runLightPoll({ libraryId, preferClaim: true })
@@ -223,6 +234,52 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "ROYALROAD_SCRAPE_CHAPTERS") {
+    void (async () => {
+      try {
+        const chapters = Array.isArray(message.chapters)
+          ? message.chapters
+          : [];
+        const filled = await scrapeRoyalRoadChaptersViaTabs(
+          chapters.map(
+            (
+              c: { index?: number; title?: string; url?: string },
+              i: number,
+            ) => ({
+              index: typeof c.index === "number" ? c.index : i + 1,
+              title: typeof c.title === "string" ? c.title : `Chapter ${i + 1}`,
+              url: String(c.url || ""),
+            }),
+          ),
+          (detail, current, total) => {
+            try {
+              void chrome.runtime
+                .sendMessage({
+                  type: "SEND_PROGRESS",
+                  stage: "chapters",
+                  detail,
+                  percent:
+                    total > 0 ? Math.round((current / total) * 100) : undefined,
+                  current,
+                  total,
+                })
+                .catch(() => undefined);
+            } catch {
+              /* popup may be closed */
+            }
+          },
+        );
+        sendResponse({ ok: true, chapters: filled });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })();
+    return true;
+  }
+
   if (isFanficMessage(message)) {
     void (async () => {
       try {
@@ -241,23 +298,25 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 /** BookOrbit web app → extension (externally_connectable origins). */
-chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
-  if (!isFanficMessage(message)) {
-    sendResponse({ ok: false, error: "Unsupported external message" });
-    return false;
-  }
-  void (async () => {
-    try {
-      sendResponse(await handleFanficMessage(message));
-    } catch (err) {
-      sendResponse({
-        ok: false,
-        error: err instanceof Error ? err.message : String(err),
-      });
+chrome.runtime.onMessageExternal.addListener(
+  (message, _sender, sendResponse) => {
+    if (!isFanficMessage(message)) {
+      sendResponse({ ok: false, error: "Unsupported external message" });
+      return false;
     }
-  })();
-  return true;
-});
+    void (async () => {
+      try {
+        sendResponse(await handleFanficMessage(message));
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })();
+    return true;
+  },
+);
 
 // Ensure alarms exist when SW wakes; kick a pending-pull drain so Pull is not stuck
 // waiting for the Daily/Weekly detect-backup cadence.

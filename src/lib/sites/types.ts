@@ -1,4 +1,4 @@
-export type WorkSource = "ao3" | "ffn" | "wattpad";
+export type WorkSource = "ao3" | "ffn" | "wattpad" | "royalroad";
 
 export interface WorkChapter {
   index: number;
