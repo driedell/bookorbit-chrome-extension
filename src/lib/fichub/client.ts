@@ -1,3 +1,4 @@
+import { ensureNumberedChapterTitle } from "../epub/chapter-title";
 import { canonicalWorkUrl } from "../sites/canonical-url";
 import type { WorkSnapshot } from "../sites/types";
 
@@ -134,7 +135,7 @@ export function workFromFichubMeta(
     complete: /^complete$/i.test(meta.status || "") ? true : /^ongoing$/i.test(meta.status || "") ? false : undefined,
     chapters: Array.from({ length: chapterCount }, (_, i) => ({
       index: i + 1,
-      title: `Chapter ${i + 1}`,
+      title: ensureNumberedChapterTitle(`Chapter ${i + 1}`, i + 1),
       url: canonicalWorkUrl("ffn", sourceUrl, externalId),
       // Prebuilt FicHub EPUB — chapter HTML intentionally empty.
       html: "",

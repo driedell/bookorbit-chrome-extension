@@ -63,10 +63,11 @@ describe("buildEpub", () => {
     expect(zip.file("OEBPS/chapters/chapter-0002.xhtml")).toBeTruthy();
 
     const nav = await zip.file("OEBPS/nav.xhtml")!.async("string");
-    expect(nav).toContain("Beginning");
-    expect(nav).toContain("Middle");
+    expect(nav).toContain("1. Beginning");
+    expect(nav).toContain("2. Middle");
 
     const ch1 = await zip.file("OEBPS/chapters/chapter-0001.xhtml")!.async("string");
+    expect(ch1).toContain("<h1>1. Beginning</h1>");
     expect(ch1).toContain("Hello");
     expect(ch1.toLowerCase()).not.toContain("<script");
     expect(ch1).toContain('class="chapter-summary"');
@@ -80,12 +81,38 @@ describe("buildEpub", () => {
     expect(ch1.indexOf("Hello")).toBeLessThan(ch1.indexOf("End note."));
 
     const ch2 = await zip.file("OEBPS/chapters/chapter-0002.xhtml")!.async("string");
+    expect(ch2).toContain("<h1>2. Middle</h1>");
     expect(ch2).toContain("Chapter two");
     expect(ch2).not.toContain("chapter-summary");
 
     const opf = await zip.file("OEBPS/content.opf")!.async("string");
     expect(opf).not.toContain("calibre:series");
     expect(opf).not.toContain("belongs-to-collection");
+  });
+
+  it("does not double-prefix titles that already start with N.", async () => {
+    const result = await buildEpub({
+      ...sampleWork,
+      chapters: [
+        {
+          index: 1,
+          title: "1. Already Numbered",
+          url: sampleWork.chapters[0]!.url,
+          html: "<p>One.</p>",
+        },
+        {
+          index: 2,
+          title: "Chapter 2: Named",
+          url: sampleWork.chapters[1]!.url,
+          html: "<p>Two.</p>",
+        },
+      ],
+    });
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const nav = await zip.file("OEBPS/nav.xhtml")!.async("string");
+    expect(nav).toContain("1. Already Numbered");
+    expect(nav).toContain("2. Chapter 2: Named");
+    expect(nav).not.toContain("1. 1. Already Numbered");
   });
 
   it("embeds Calibre + EPUB3 series meta when seriesName and seriesIndex are set", async () => {

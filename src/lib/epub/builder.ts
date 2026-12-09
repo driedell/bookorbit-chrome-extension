@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { sanitizeSeriesIndex } from "../bookorbit/metadata";
 import type { WorkSnapshot } from "../sites/types";
+import { ensureNumberedChapterTitle } from "./chapter-title";
 import { escapeXml, sanitizeFilename, sanitizeHtmlToXhtml } from "./sanitize";
 
 export interface EpubBuildResult {
@@ -55,11 +56,15 @@ ${notesAfter}  </section>
 </html>`;
 }
 
+function displayChapterTitle(ch: { index: number; title?: string }): string {
+  return ensureNumberedChapterTitle(ch.title, ch.index);
+}
+
 function buildNav(work: WorkSnapshot): string {
   const items = work.chapters
     .map(
       (ch) =>
-        `      <li><a href="${chapterFilename(ch.index)}">${escapeXml(ch.title || `Chapter ${ch.index}`)}</a></li>`,
+        `      <li><a href="${chapterFilename(ch.index)}">${escapeXml(displayChapterTitle(ch))}</a></li>`,
     )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -84,7 +89,7 @@ function buildNcx(work: WorkSnapshot, bookId: string): string {
   const navPoints = work.chapters
     .map(
       (ch, i) => `    <navPoint id="navPoint-${ch.index}" playOrder="${i + 1}">
-      <navLabel><text>${escapeXml(ch.title || `Chapter ${ch.index}`)}</text></navLabel>
+      <navLabel><text>${escapeXml(displayChapterTitle(ch))}</text></navLabel>
       <content src="${chapterFilename(ch.index)}"/>
     </navPoint>`,
     )
@@ -239,7 +244,7 @@ export async function buildEpub(work: WorkSnapshot): Promise<EpubBuildResult> {
     oebps.file(
       chapterFilename(ch.index),
       buildChapterXhtml(
-        ch.title || `Chapter ${ch.index}`,
+        displayChapterTitle(ch),
         ch.html || "",
         ch.summaryHtml,
         ch.notesBeforeHtml,

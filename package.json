@@ -1,6 +1,6 @@
 {
   "name": "send-to-bookorbit",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "description": "Chrome MV3 extension: browser EPUB Send (AO3/Wattpad scrape, FFN FicHub) + Scan light-meta",
   "type": "module",

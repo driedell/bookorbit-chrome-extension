@@ -1,9 +1,8 @@
+import { ensureNumberedChapterTitle } from "../../lib/epub/chapter-title";
+
 /** Format like FFN's chapter select: `1. Chapter 1`, `2. Title`. */
 export function formatFfnChapterTitle(rawOptionText: string, num: number): string {
-  const raw = rawOptionText.replace(/\s+/g, " ").trim();
-  if (/^\d+\.\s+\S/.test(raw)) return raw;
-  const body = raw.replace(/^\d+\.\s*/, "").trim() || `Chapter ${num}`;
-  return `${num}. ${body}`;
+  return ensureNumberedChapterTitle(rawOptionText, num);
 }
 
 export interface FfnSelectOption {
