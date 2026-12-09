@@ -472,7 +472,7 @@ async function init() {
           renderPreview(snapshot);
         }
       } catch {
-        // Preview is optional — Nest import only needs the page URL.
+        // Preview is optional — Send can still scrape/upload from the page URL.
         if (titleEl) titleEl.textContent = pageUrl;
         if (sourceEl) sourceEl.textContent = siteLabel;
         show(previewEl);

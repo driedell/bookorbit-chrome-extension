@@ -12,6 +12,8 @@ import {
   type PollRunSummary,
 } from "./types";
 
+const CLAIM_BATCH_LIMIT = 50;
+
 async function setPollStatus(partial: Partial<FanficPollStatus>): Promise<FanficPollStatus> {
   const cur = await getPollStatus();
   const next = { ...cur, ...partial };
@@ -38,60 +40,133 @@ function sortWatches(items: FanficWatch[]): FanficWatch[] {
   });
 }
 
-async function loadWatchesForScan(
-  client: BookOrbitClient,
-  opts?: { libraryId?: number; bookId?: number; preferClaim?: boolean },
-): Promise<{
+function filterWatches(
+  items: FanficWatch[],
+  opts?: { libraryId?: number; bookId?: number },
+): FanficWatch[] {
+  let watches = sortWatches(items.filter((w) => w.enabled !== false && w.sourceUrl));
+  if (opts?.bookId != null) {
+    watches = watches.filter((w) => w.bookId === opts.bookId);
+  }
+  if (opts?.libraryId != null) {
+    watches = watches.filter((w) => w.libraryId == null || w.libraryId === opts.libraryId);
+  }
+  return watches;
+}
+
+type LoadedBatch = {
   watches: FanficWatch[];
   available: boolean;
   leaseId?: string;
   claimId?: string;
   source: "claim" | "watches";
-}> {
-  // Prefer Nest deferred claim queue when present (scheduled + Scan coordination).
-  if (opts?.preferClaim !== false) {
-    const claimed = await client.claimFanficDetect({
-      libraryId: opts?.libraryId,
-      limit: 50,
-    });
-    if (claimed.available && claimed.result) {
-      let watches = sortWatches(
-        (claimed.result.items ?? []).filter((w) => w.enabled !== false && w.sourceUrl),
-      );
-      if (opts?.bookId != null) {
-        watches = watches.filter((w) => w.bookId === opts.bookId);
-      }
-      if (opts?.libraryId != null) {
-        watches = watches.filter(
-          (w) => w.libraryId == null || w.libraryId === opts.libraryId,
-        );
-      }
-      return {
-        watches,
-        available: true,
-        leaseId: claimed.result.leaseId,
-        claimId: claimed.result.claimId,
-        source: "claim",
-      };
-    }
-  }
+};
 
-  // Fallback / primary when claim API not shipped yet: enabled watches list.
+async function claimNextBatch(
+  client: BookOrbitClient,
+  opts?: { libraryId?: number; bookId?: number },
+): Promise<LoadedBatch | null> {
+  const claimed = await client.claimFanficDetect({
+    libraryId: opts?.libraryId,
+    limit: CLAIM_BATCH_LIMIT,
+  });
+  if (!claimed.available || !claimed.result) return null;
+  return {
+    watches: filterWatches(claimed.result.items ?? [], opts),
+    available: true,
+    leaseId: claimed.result.leaseId,
+    claimId: claimed.result.claimId,
+    source: "claim",
+  };
+}
+
+async function loadWatchesFallback(
+  client: BookOrbitClient,
+  opts?: { libraryId?: number; bookId?: number },
+): Promise<LoadedBatch> {
   const { items, available } = await client.listFanficWatches({
     enabled: true,
     libraryId: opts?.libraryId,
   });
-  let watches = sortWatches(items.filter((w) => w.enabled !== false && w.sourceUrl));
-  if (opts?.bookId != null) {
-    watches = watches.filter((w) => w.bookId === opts.bookId);
+  return {
+    watches: filterWatches(items, opts),
+    available,
+    source: "watches",
+  };
+}
+
+async function processWatchBatch(
+  client: BookOrbitClient,
+  watches: FanficWatch[],
+  opts: {
+    libraryId?: number;
+    leaseId?: string;
+    claimId?: string;
+    summary: PollRunSummary;
+    checkedOffset: number;
+    grandTotalHint: number;
+  },
+): Promise<void> {
+  let first = true;
+  const pending = new Set(watches.map((w) => w.bookId));
+  for (const watch of watches) {
+    if (!first) await gapBeforeNextFetch();
+    first = false;
+
+    try {
+      const meta = await offscreenLightMeta(watch.sourceUrl);
+      const advanced = isUpdateAvailable(meta, watch);
+      const site = watchSite(watch) === "unknown" ? meta.source : watchSite(watch);
+      await client.reportFanficWatchUpdate(watch.bookId, {
+        chapterCount: meta.chapterCount,
+        updatedAt: toBookOrbitUpdatedAt(meta.updatedAt),
+        wordCount: meta.wordCount,
+        site,
+        unchanged: !advanced,
+      });
+      void client
+        .completeFanficDetect({
+          bookId: watch.bookId,
+          leaseId: opts.leaseId,
+          claimId: opts.claimId,
+          ok: true,
+        })
+        .catch(() => undefined);
+      opts.summary.checked += 1;
+      if (advanced) opts.summary.updates += 1;
+    } catch (err) {
+      opts.summary.errors += 1;
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn("[Send to BookOrbit] light check failed", watch.bookId, message);
+      void client
+        .completeFanficDetect({
+          bookId: watch.bookId,
+          leaseId: opts.leaseId,
+          claimId: opts.claimId,
+          ok: false,
+          error: message,
+        })
+        .catch(() => undefined);
+    }
+
+    pending.delete(watch.bookId);
+    void client
+      .reportFanficDetectProgress({
+        libraryId: opts.libraryId,
+        running: true,
+        checked: opts.summary.checked,
+        total: Math.max(opts.grandTotalHint, opts.checkedOffset + watches.length),
+        pendingBookIds: [...pending],
+      })
+      .catch(() => undefined);
   }
-  return { watches, available, source: "watches" };
 }
 
 /**
  * Light-meta Scan / detect across BookOrbit watches.
  * Hybrid: extension owns detect (cookies); Nest owns Pull/EPUB — never drains Pulls.
- * Flow: optional claim → light-meta → report-update (+ optional complete / progress).
+ * Flow: claim batches until empty → light-meta → report-update (+ optional complete / progress).
+ * Falls back to watches list once when claim API is unavailable.
  */
 export async function runLightPoll(opts?: {
   bookId?: number;
@@ -114,92 +189,127 @@ export async function runLightPoll(opts?: {
   await ensureHostPermission(settings.baseUrl, { requestIfMissing: false });
   const client = new BookOrbitClient(settings.baseUrl, settings.apiKey.trim());
 
-  const loaded = await loadWatchesForScan(client, opts);
-  const { watches, available, leaseId, claimId, source } = loaded;
-
   const summary: PollRunSummary = {
     checked: 0,
     updates: 0,
     errors: 0,
     pulls: 0,
-    detail: available
-      ? watches.length
-        ? undefined
-        : opts?.bookId
+  };
+
+  let available = false;
+  let source: "claim" | "watches" = "claim";
+  let processedAny = false;
+
+  const preferClaim = opts?.preferClaim !== false;
+
+  if (preferClaim) {
+    // Re-claim until Nest returns an empty batch so leftovers do not wait for the alarm.
+    for (;;) {
+      const batch = await claimNextBatch(client, opts);
+      if (!batch) {
+        if (!processedAny) {
+          const fallback = await loadWatchesFallback(client, opts);
+          available = fallback.available;
+          source = "watches";
+          if (fallback.watches.length > 0) {
+            processedAny = true;
+            void client
+              .reportFanficDetectProgress({
+                libraryId: opts?.libraryId,
+                running: true,
+                checked: 0,
+                total: fallback.watches.length,
+                pendingBookIds: fallback.watches.map((w) => w.bookId),
+                detail: "Extension light-meta Scan started (watches fallback)",
+              })
+              .catch(() => undefined);
+            await processWatchBatch(client, fallback.watches, {
+              libraryId: opts?.libraryId,
+              summary,
+              checkedOffset: 0,
+              grandTotalHint: fallback.watches.length,
+            });
+          }
+        }
+        break;
+      }
+
+      available = true;
+      source = "claim";
+      if (batch.watches.length === 0) {
+        if (!processedAny) {
+          summary.detail = opts?.bookId
+            ? `No enabled watch for book ${opts.bookId}.`
+            : opts?.libraryId
+              ? `No enabled watches for library ${opts.libraryId}.`
+              : "No claimable detect work from Nest.";
+        }
+        break;
+      }
+
+      if (!processedAny) {
+        void client
+          .reportFanficDetectProgress({
+            libraryId: opts?.libraryId,
+            running: true,
+            checked: 0,
+            total: batch.watches.length,
+            pendingBookIds: batch.watches.map((w) => w.bookId),
+            detail: "Extension light-meta Scan started",
+          })
+          .catch(() => undefined);
+      }
+
+      const checkedBefore = summary.checked;
+      await processWatchBatch(client, batch.watches, {
+        libraryId: opts?.libraryId,
+        leaseId: batch.leaseId,
+        claimId: batch.claimId,
+        summary,
+        checkedOffset: checkedBefore,
+        grandTotalHint: checkedBefore + batch.watches.length,
+      });
+      processedAny = true;
+    }
+  } else {
+    const fallback = await loadWatchesFallback(client, opts);
+    available = fallback.available;
+    source = "watches";
+    if (fallback.watches.length > 0) {
+      processedAny = true;
+      void client
+        .reportFanficDetectProgress({
+          libraryId: opts?.libraryId,
+          running: true,
+          checked: 0,
+          total: fallback.watches.length,
+          pendingBookIds: fallback.watches.map((w) => w.bookId),
+          detail: "Extension light-meta Scan started",
+        })
+        .catch(() => undefined);
+      await processWatchBatch(client, fallback.watches, {
+        libraryId: opts?.libraryId,
+        summary,
+        checkedOffset: 0,
+        grandTotalHint: fallback.watches.length,
+      });
+    } else {
+      summary.detail = available
+        ? opts?.bookId
           ? `No enabled watch for book ${opts.bookId}.`
           : opts?.libraryId
             ? `No enabled watches for library ${opts.libraryId}.`
-            : source === "claim"
-              ? "No claimable detect work from Nest."
-              : "No enabled watches returned by BookOrbit."
-      : "BookOrbit fanfic-watches API not available yet (404/501).",
-  };
-
-  void client
-    .reportFanficDetectProgress({
-      libraryId: opts?.libraryId,
-      running: true,
-      checked: 0,
-      total: watches.length,
-      pendingBookIds: watches.map((w) => w.bookId),
-      detail: "Extension light-meta Scan started",
-    })
-    .catch(() => undefined);
-
-  let first = true;
-  const pending = new Set(watches.map((w) => w.bookId));
-  for (const watch of watches) {
-    if (!first) await gapBeforeNextFetch();
-    first = false;
-
-    try {
-      const meta = await offscreenLightMeta(watch.sourceUrl);
-      const advanced = isUpdateAvailable(meta, watch);
-      const site = watchSite(watch) === "unknown" ? meta.source : watchSite(watch);
-      await client.reportFanficWatchUpdate(watch.bookId, {
-        chapterCount: meta.chapterCount,
-        updatedAt: toBookOrbitUpdatedAt(meta.updatedAt),
-        wordCount: meta.wordCount,
-        site,
-        unchanged: !advanced,
-      });
-      // Optional Nest claim ack (report-update also acks on Nest).
-      void client
-        .completeFanficDetect({
-          bookId: watch.bookId,
-          leaseId,
-          claimId,
-          ok: true,
-        })
-        .catch(() => undefined);
-      summary.checked += 1;
-      if (advanced) summary.updates += 1;
-      // Nest owns Pull / auto-pull after report-update — do not drain here.
-    } catch (err) {
-      summary.errors += 1;
-      const message = err instanceof Error ? err.message : String(err);
-      console.warn("[Send to BookOrbit] light check failed", watch.bookId, message);
-      void client
-        .completeFanficDetect({
-          bookId: watch.bookId,
-          leaseId,
-          claimId,
-          ok: false,
-          error: message,
-        })
-        .catch(() => undefined);
+            : "No enabled watches returned by BookOrbit."
+        : "BookOrbit fanfic-watches API not available yet (404/501).";
     }
+  }
 
-    pending.delete(watch.bookId);
-    void client
-      .reportFanficDetectProgress({
-        libraryId: opts?.libraryId,
-        running: true,
-        checked: summary.checked,
-        total: watches.length,
-        pendingBookIds: [...pending],
-      })
-      .catch(() => undefined);
+  if (!processedAny && !summary.detail) {
+    summary.detail = available
+      ? source === "claim"
+        ? "No claimable detect work from Nest."
+        : "No enabled watches returned by BookOrbit."
+      : "BookOrbit fanfic-watches API not available yet (404/501).";
   }
 
   void client
@@ -207,7 +317,7 @@ export async function runLightPoll(opts?: {
       libraryId: opts?.libraryId,
       running: false,
       checked: summary.checked,
-      total: watches.length,
+      total: summary.checked + summary.errors,
       pendingBookIds: [],
       detail: summary.detail,
     })
@@ -222,7 +332,7 @@ export async function runLightPoll(opts?: {
   return { ...summary, watchesAvailable: available, source };
 }
 
-/** Alarm backup: claim Nest detect queue (or fall back to watches list). */
+/** Alarm backup: claim Nest detect queue until empty (or fall back to watches list). */
 export async function runClaimPollBackup(): Promise<
   PollRunSummary & { watchesAvailable: boolean; source: "claim" | "watches" }
 > {

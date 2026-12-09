@@ -1,8 +1,4 @@
 import { ensureHostPermission, loadSettings, saveSettings } from "../lib/bookorbit/settings";
-import {
-  runAssistLightMeta,
-  type AssistLightMetaItem,
-} from "../lib/update/assist-light-meta";
 import { syncFanficPollAlarm } from "../lib/update/alarms";
 import { getPollStatus, runClaimPollBackup, runLightPoll } from "../lib/update/poll";
 import {
@@ -12,19 +8,6 @@ import {
 } from "../lib/update/types";
 
 const EXTENSION_VERSION = chrome.runtime.getManifest().version;
-
-function isAssistLightMetaItem(value: unknown): value is AssistLightMetaItem {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<AssistLightMetaItem>;
-  return (
-    typeof item.bookId === "number" &&
-    Number.isFinite(item.bookId) &&
-    item.bookId > 0 &&
-    typeof item.sourceUrl === "string" &&
-    item.sourceUrl.trim().length > 0 &&
-    item.site === "ao3"
-  );
-}
 
 function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
   if (!message || typeof message !== "object" || !("type" in message)) return false;
@@ -37,13 +20,13 @@ function isFanficMessage(message: unknown): message is FanficRuntimeMessage {
     t === "FANFIC_PULL_UPDATE" ||
     t === "FANFIC_GET_POLL_STATUS" ||
     t === "FANFIC_GET_PULL_PROGRESS" ||
-    t === "FANFIC_SET_POLL_INTERVAL" ||
-    t === "FANFIC_ASSIST_LIGHT_META"
+    t === "FANFIC_SET_POLL_INTERVAL"
   );
 }
 
 /**
- * Hybrid tip: extension owns light-meta Scan/detect; Nest owns Pull/EPUB/Import.
+ * Hybrid tip: extension owns light-meta Scan/detect + browser EPUB Send;
+ * Nest owns watches / Pull queue / optional Upload Import from Link.
  * FANFIC_SCAN wakes Scan FanFics; FANFIC_PULL_UPDATE stays nestOwnsPull no-op.
  */
 async function handleFanficMessage(
@@ -136,35 +119,6 @@ async function handleFanficMessage(
         error:
           "Nest owns Pull. Use Pull update in BookOrbit Details; the hybrid extension does not scrape or drain Pull.",
       };
-    case "FANFIC_ASSIST_LIGHT_META": {
-      // Legacy Nest-first assist path; hybrid Scan prefers FANFIC_SCAN.
-      const items = Array.isArray(message.items)
-        ? message.items.filter(isAssistLightMetaItem)
-        : [];
-      if (items.length === 0) {
-        return {
-          ok: false,
-          error:
-            "FANFIC_ASSIST_LIGHT_META requires AO3 items with bookId + sourceUrl",
-        };
-      }
-      void runAssistLightMeta({ libraryId: message.libraryId, items })
-        .then((result) => {
-          console.info("[Send to BookOrbit] assist light-meta finished", result);
-        })
-        .catch((err) => {
-          console.warn(
-            "[Send to BookOrbit] assist light-meta crashed",
-            err instanceof Error ? err.message : String(err),
-          );
-        });
-      return {
-        ok: true,
-        accepted: true,
-        count: items.length,
-        version: EXTENSION_VERSION,
-      };
-    }
     default:
       return { ok: false, error: "Unknown fanfic message" };
   }
@@ -174,7 +128,7 @@ chrome.runtime.onInstalled.addListener(() => {
   console.info(
     "[Send to BookOrbit] installed",
     EXTENSION_VERSION,
-    "(hybrid: extension light-meta Scan; Nest Pull)",
+    "(hybrid: extension light-meta Scan + browser EPUB Send; Nest Pull)",
   );
   void chrome.alarms.clear(FANFIC_POLL_ALARM).catch(() => undefined);
   void syncFanficPollAlarm().catch((err) =>
@@ -190,7 +144,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === FANFIC_POLL_ALARM) {
-    // Backup wake: claim Nest detect queue (or watches list). Not a second SoT schedule.
+    // Backup wake: claim Nest detect queue until empty. Not a second SoT schedule.
     void runClaimPollBackup().catch((err) =>
       console.warn(
         "[Send to BookOrbit] claim poll backup failed",

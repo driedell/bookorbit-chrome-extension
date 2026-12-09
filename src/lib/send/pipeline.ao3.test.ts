@@ -39,7 +39,6 @@ vi.mock("../bookorbit/fanfic-fields", () => ({
   })),
 }));
 
-const importFanficFromLink = vi.fn();
 const validateKey = vi.fn(async () => ({
   me: { permissions: ["*"], isSuperuser: true },
   missing: [],
@@ -74,7 +73,6 @@ vi.mock("../bookorbit/client", () => ({
     }
   },
   BookOrbitClient: class {
-    importFanficFromLink = importFanficFromLink;
     validateKey = validateKey;
     findBooksByCustomUrl = findBooksByCustomUrl;
     getUploadCapabilities = getUploadCapabilities;
@@ -127,7 +125,6 @@ function sampleWork(source: "ao3" | "ffn" | "wattpad", chapters = 3): WorkSnapsh
 
 describe("sendLinkToBookOrbit browser→upload", () => {
   beforeEach(() => {
-    importFanficFromLink.mockReset();
     uploadToLibrary.mockClear();
     patchMetadata.mockClear();
     fetchFichubFfnEpub.mockReset();
@@ -140,7 +137,6 @@ describe("sendLinkToBookOrbit browser→upload", () => {
       scrapeWork: async () => sampleWork("ao3", 122),
     });
 
-    expect(importFanficFromLink).not.toHaveBeenCalled();
     expect(fetchFichubFfnEpub).not.toHaveBeenCalled();
     expect(uploadToLibrary).toHaveBeenCalledOnce();
     expect(result.bookId).toBe(42);
@@ -154,7 +150,6 @@ describe("sendLinkToBookOrbit browser→upload", () => {
       url: "https://www.wattpad.com/story/999",
       scrapeWork: async () => sampleWork("wattpad", 5),
     });
-    expect(importFanficFromLink).not.toHaveBeenCalled();
     expect(result.browserEpub).toBe(true);
     expect(result.fichub).toBeFalsy();
   });
@@ -176,7 +171,6 @@ describe("sendLinkToBookOrbit browser→upload", () => {
     });
 
     expect(fetchFichubFfnEpub).toHaveBeenCalledOnce();
-    expect(importFanficFromLink).not.toHaveBeenCalled();
     expect(uploadToLibrary).toHaveBeenCalledOnce();
     expect(result.fichub).toBe(true);
     expect(result.browserEpub).toBe(true);
@@ -192,7 +186,6 @@ describe("sendLinkToBookOrbit browser→upload", () => {
     });
 
     expect(fetchFichubFfnEpub).toHaveBeenCalledOnce();
-    expect(importFanficFromLink).not.toHaveBeenCalled();
     expect(result.fichub).toBe(false);
     expect(result.browserEpub).toBe(true);
   });
@@ -204,6 +197,5 @@ describe("sendLinkToBookOrbit browser→upload", () => {
         url: "https://archiveofourown.org/works/12345",
       }),
     ).rejects.toThrow(/browser scrape/i);
-    expect(importFanficFromLink).not.toHaveBeenCalled();
   });
 });

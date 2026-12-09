@@ -196,13 +196,7 @@ export type FanficRuntimeMessage =
   | { type: "FANFIC_PULL_UPDATE"; bookId: number; linkUrl?: string; libraryId?: number }
   | { type: "FANFIC_GET_POLL_STATUS" }
   | { type: "FANFIC_GET_PULL_PROGRESS"; bookId?: number }
-  | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval }
-  /** Legacy Nest-first AO3 assist (optional; hybrid Scan uses FANFIC_SCAN). */
-  | {
-      type: "FANFIC_ASSIST_LIGHT_META";
-      libraryId?: number;
-      items: Array<{ bookId: number; sourceUrl: string; site: "ao3" }>;
-    };
+  | { type: "FANFIC_SET_POLL_INTERVAL"; pollInterval: PollInterval };
 
 /** Light meta poll cadence (Daily / Weekly). */
 export const FANFIC_POLL_ALARM = "fanfic-update-poll";

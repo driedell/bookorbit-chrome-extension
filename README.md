@@ -22,7 +22,7 @@ Library **Scan FanFics** wakes the extension with `FANFIC_SCAN` (`libraryId` opt
 - Options: base URL (localhost **or** tunnel/VPS), API key, default library, Watch/auto-pull Send defaults
 - Send builds/gathers EPUB in the extension for AO3, FFN, and Wattpad (no Nest Import on Send)
 - Pref note: Nest AO3 Import 429 on large works → use extension browser EPUB Send
-- Legacy `FANFIC_ASSIST_LIGHT_META` still accepted; hybrid Scan prefers `FANFIC_SCAN`
+- Scan re-claims Nest detect batches (limit 50) until empty so leftovers do not wait for the alarm
 - Validates the key with `GET /api/v1/auth/me`
 
 ## Prerequisites
@@ -70,7 +70,7 @@ npm run typecheck
 - `offscreen` — light-meta HTML/JSON parse without a visible tab
 - Hosts: AO3, FanFiction.net (www + m), Wattpad, **fichub.net** (FFN EPUB)
 - Optional hosts: your BookOrbit origin (requested when saving/testing Options)
-- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` (+ legacy assist/Pull wake types)
+- `externally_connectable`: localhost BookOrbit (`:3000`/`:3001`/`:3002`) for `FANFIC_SCAN` (+ Pull wake types, Nest no-op)
 
 ## Out of scope (hybrid product path)
 

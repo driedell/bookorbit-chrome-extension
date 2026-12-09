@@ -125,72 +125,6 @@ export class BookOrbitClient {
     return this.request<UploadCapabilitiesResponse>("/uploads/capabilities");
   }
 
-  /** Nest Import from Link: scrape + EPUB + create/overwrite + Watch prefs. */
-  async importFanficFromLink(
-    libraryId: number,
-    body: {
-      url: string;
-      folderId?: number;
-      enableWatch?: boolean;
-      autoPull?: boolean;
-    },
-  ): Promise<{
-    bookId: number;
-    filename: string;
-    overwritten: boolean;
-    source: string;
-    sourceUrl: string;
-    warnings: string[];
-    fieldsCreated: string[];
-  }> {
-    return this.request(`/libraries/${libraryId}/fanfic-import`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: body.url,
-        ...(body.folderId != null ? { folderId: body.folderId } : {}),
-        enableWatch: body.enableWatch !== false,
-        autoPull: body.autoPull === true,
-      }),
-    });
-  }
-
-  /**
-   * Browser-assisted FFN import after Nest Cloudflare block.
-   * Posts chapter HTML; Nest builds EPUB (extension does not).
-   */
-  async importFanficAssisted(
-    libraryId: number,
-    body: {
-      url: string;
-      folderId?: number;
-      enableWatch?: boolean;
-      autoPull?: boolean;
-      work: Record<string, unknown>;
-    },
-  ): Promise<{
-    bookId: number;
-    filename: string;
-    overwritten: boolean;
-    source: string;
-    sourceUrl: string;
-    warnings: string[];
-    fieldsCreated: string[];
-    assisted?: boolean;
-  }> {
-    return this.request(`/libraries/${libraryId}/fanfic-import/assisted`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: body.url,
-        ...(body.folderId != null ? { folderId: body.folderId } : {}),
-        enableWatch: body.enableWatch !== false,
-        autoPull: body.autoPull === true,
-        work: body.work,
-      }),
-    });
-  }
-
   async listActiveCustomMetadataFields(): Promise<
     CustomMetadataFieldSummary[]
   > {
@@ -652,7 +586,7 @@ export class BookOrbitClient {
     } catch (err) {
       if (
         err instanceof BookOrbitApiError &&
-        (err.status === 404 || err.status === 501)
+        (err.status === 400 || err.status === 404 || err.status === 501)
       ) {
         return false;
       }
@@ -749,24 +683,6 @@ export class BookOrbitClient {
       }
       throw err;
     }
-  }
-
-  /**
-   * Browser-assisted AO3 light-meta after Nest Scan hits 429/timeout.
-   * Posts navigate/work HTML; Nest parses chapter count + report-update.
-   */
-  async reportAssistedLightMeta(
-    bookId: number,
-    body: { url: string; html: string },
-  ): Promise<{ updateAvailable?: boolean }> {
-    return this.request(`/books/${bookId}/fanfic-watch/assisted-light-meta`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: body.url,
-        html: body.html,
-      }),
-    });
   }
 
   /**
