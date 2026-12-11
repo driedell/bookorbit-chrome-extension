@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { sanitizeSeriesIndex } from "../bookorbit/metadata";
+import { publicationDateForBookOrbit, sanitizeSeriesIndex } from "../bookorbit/metadata";
 import type { WorkSnapshot } from "../sites/types";
 import { ensureNumberedChapterTitle } from "./chapter-title";
 import {
@@ -151,6 +151,13 @@ function buildOpf(
   const language = escapeXml(work.language || "en");
   const description = work.summary ? `    <dc:description>${escapeXml(work.summary)}</dc:description>\n` : "";
   const source = `    <dc:source>${escapeXml(work.sourceUrl)}</dc:source>\n`;
+  // BookOrbit Published = Updated (most recent); embed so file extract matches Send/Pull patch.
+  const pub = publicationDateForBookOrbit(work);
+  const dateMeta = pub.publishedDate
+    ? `    <dc:date>${escapeXml(pub.publishedDate)}</dc:date>\n`
+    : pub.publishedYear != null
+      ? `    <dc:date>${escapeXml(String(pub.publishedYear))}</dc:date>\n`
+      : "";
   const seriesMeta = buildSeriesMeta(work);
   const manifestChapters = work.chapters
     .map(
@@ -178,7 +185,7 @@ function buildOpf(
     <dc:title>${escapeXml(work.title)}</dc:title>
 ${creators}
     <dc:language>${language}</dc:language>
-${description}${source}${seriesMeta}${coverMeta}    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
+${description}${source}${dateMeta}${seriesMeta}${coverMeta}    <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>

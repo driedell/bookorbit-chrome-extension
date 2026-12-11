@@ -38,4 +38,14 @@ describe("parseAo3PublicationDates", () => {
       updatedAt: "2023-11-09",
     });
   });
+
+  it("reads Updated via label walk matching AO3 live stats HTML", () => {
+    const doc = docFrom(`
+      <dl class="stats"><dt class="published">Published:</dt><dd class="published">2026-10-11</dd><dt class="status">Updated:</dt><dd class="status">2026-12-08</dd><dt class="words">Words:</dt><dd class="words">96,230</dd></dl>
+    `);
+    expect(parseAo3PublicationDates(doc)).toEqual({
+      publishedAt: "2026-10-11",
+      updatedAt: "2026-12-08",
+    });
+  });
 });

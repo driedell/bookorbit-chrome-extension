@@ -142,6 +142,17 @@ describe("mapWorkToMetadata", () => {
       publishedDate: "2022-03-04",
       publishedYear: 2022,
     });
+    // AO3 Updated wins over Published for BookOrbit Published field.
+    expect(
+      publicationDateForBookOrbit({
+        publishedAt: "2026-10-11",
+        updatedAt: "2026-12-08",
+      }),
+    ).toEqual({ publishedDate: "2026-12-08", publishedYear: 2026 });
+    // FFN yearless Updated (current calendar year).
+    const yearless = parsePublishedDate("Dec 8");
+    expect(yearless.publishedDate).toMatch(/^\d{4}-12-08$/);
+    expect(yearless.publishedYear).toBeTypeOf("number");
   });
 
   it("emits seriesIndex only as a short numeric string", () => {

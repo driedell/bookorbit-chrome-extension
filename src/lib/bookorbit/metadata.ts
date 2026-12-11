@@ -66,6 +66,20 @@ export function parsePublishedDate(raw?: string): { publishedDate?: string; publ
       return { publishedDate: `${mon[3]}-${mm}-${dd}`, publishedYear: Number(mon[3]) };
     }
   }
+  // FFN current-year shorthand: "Dec 8" / "Jan 1" (no year in the meta line).
+  const monNoYear = iso.match(/^([A-Za-z]+)\s+(\d{1,2})$/);
+  if (monNoYear) {
+    const mm = MONTHS[monNoYear[1].toLowerCase()];
+    if (mm) {
+      const dd = monNoYear[2].padStart(2, "0");
+      const now = new Date();
+      let year = now.getFullYear();
+      // If the month is more than a month ahead of "now", it was last year (FFN omits year).
+      const monthIndex = Number(mm) - 1;
+      if (monthIndex > now.getMonth() + 1) year -= 1;
+      return { publishedDate: `${year}-${mm}-${dd}`, publishedYear: year };
+    }
+  }
   // M/D/YYYY or MM/DD/YYYY
   const us = iso.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (us) {
@@ -79,8 +93,8 @@ export function parsePublishedDate(raw?: string): { publishedDate?: string; publ
 }
 
 /**
- * BookOrbit published* comes from the most recent chapter publish/update date
- * (`updatedAt`), not the work's first-chapter / start date.
+ * BookOrbit Published = most recent source update (AO3 Updated/Completed, FFN Updated,
+ * Wattpad/RR latest chapter), falling back to first-published when Updated is absent.
  */
 export function publicationDateForBookOrbit(work: {
   publishedAt?: string;

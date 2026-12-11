@@ -104,14 +104,14 @@ export function parseAo3PublicationDates(doc: Document): {
   publishedAt?: string;
   updatedAt?: string;
 } {
-  const publishedAt =
+  let publishedAt =
     textContent(
       doc.querySelector("dl.stats dd.published") ||
         doc.querySelector("dd.stats dl.stats dd.published") ||
         doc.querySelector("dd.published"),
     ) || undefined;
 
-  const updatedOnly =
+  let updatedAt =
     textContent(
       doc.querySelector("dl.stats dd.updated") ||
         doc.querySelector("dd.stats dl.stats dd.updated") ||
@@ -130,9 +130,28 @@ export function parseAo3PublicationDates(doc: Document): {
         doc.querySelector("dd.status"),
     ) || undefined;
 
-  let updatedAt = updatedOnly;
   if (!updatedAt && statusDd && /^(updated|completed):?$/i.test(statusDt)) {
     updatedAt = statusDd;
+  }
+
+  // Label walk: AO3 WIP uses dt.status "Updated:"; some skins omit class on dd.
+  const stats =
+    doc.querySelector("dl.stats") || doc.querySelector("dd.stats dl.stats");
+  if (stats) {
+    for (const dt of Array.from(stats.querySelectorAll(":scope > dt"))) {
+      const label = textContent(dt)
+        .replace(/:$/, "")
+        .trim()
+        .toLowerCase();
+      const dd = dt.nextElementSibling;
+      if (!dd || dd.tagName.toLowerCase() !== "dd") continue;
+      const value = textContent(dd);
+      if (!value) continue;
+      if (label === "published" && !publishedAt) publishedAt = value;
+      if ((label === "updated" || label === "completed") && !updatedAt) {
+        updatedAt = value;
+      }
+    }
   }
 
   return { publishedAt, updatedAt };
@@ -351,6 +370,10 @@ export async function scrapeWorkWithChaptersFromDocument(
         const fromFull = parseComplete(fullDoc);
         if (typeof fromFull === "boolean") snapshot.complete = fromFull;
       }
+      // Full-work page has authoritative Stats Updated/Completed (BookOrbit Published).
+      const datesFromFull = parseAo3PublicationDates(fullDoc);
+      if (datesFromFull.publishedAt) snapshot.publishedAt = datesFromFull.publishedAt;
+      if (datesFromFull.updatedAt) snapshot.updatedAt = datesFromFull.updatedAt;
       const parsed = parseFullWorkChapters(fullDoc);
       const withBodies = parsed.filter((c) => c.html.trim());
       if (withBodies.length >= snapshot.chapters.length) {
