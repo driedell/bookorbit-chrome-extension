@@ -214,8 +214,11 @@ export async function sendWorkToBookOrbit(
     );
   }
 
+  // Complete wins over Options default Watch-on-with-Link (and popup override).
   const watchEnabled =
-    options.enableFanficWatch ?? settings.defaultWatchForUpdates ?? true;
+    work.complete === true
+      ? false
+      : (options.enableFanficWatch ?? settings.defaultWatchForUpdates ?? true);
   const autoPull =
     watchEnabled &&
     (options.autoPull ?? settings.defaultAutoPullUpdates ?? false);

@@ -211,4 +211,22 @@ describe("sendLinkToBookOrbit browser→upload", () => {
       }),
     ).rejects.toThrow(/browser scrape/i);
   });
+
+  it("Complete source keeps Watch off even when defaultWatchForUpdates is on", async () => {
+    upsertFanficWatch.mockClear();
+    getFanficWatch.mockResolvedValueOnce(null);
+
+    const result = await sendLinkToBookOrbit({
+      libraryId: 1,
+      url: "https://archiveofourown.org/works/12345",
+      scrapeWork: async () => ({ ...sampleWork("ao3", 3), complete: true }),
+    });
+
+    expect(result.watchEnabled).toBe(false);
+    expect(patchMetadata).toHaveBeenCalledWith(
+      42,
+      expect.not.objectContaining({ enableFanficWatch: true }),
+    );
+    expect(upsertFanficWatch).not.toHaveBeenCalled();
+  });
 });
