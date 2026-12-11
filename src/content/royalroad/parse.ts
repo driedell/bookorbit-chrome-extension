@@ -105,9 +105,122 @@ function isNestedNoteBeforeStory(content: Element, portlet: Element): boolean {
 }
 
 /**
+ * CSS class names RR uses to hide anti-scrape watermark nodes
+ * (typically `display:none; speak:never` in a chapter `<style>`).
+ */
+export function royalRoadHiddenAntiScrapeClassNames(
+  doc: Document,
+): Set<string> {
+  const names = new Set<string>();
+  const cssChunks: string[] = [];
+  for (const style of Array.from(doc.querySelectorAll("style"))) {
+    cssChunks.push(style.textContent || "");
+  }
+  // Fallback: whole HTML (some mirrors / happy-dom edge cases).
+  if (!cssChunks.some((c) => c.trim())) {
+    cssChunks.push(doc.documentElement?.outerHTML || "");
+  }
+  const css = cssChunks.join("\n");
+  const re =
+    /\.([A-Za-z0-9_-]+)\s*\{[^}]*display\s*:\s*none[^}]*(?:speak\s*:\s*never)?[^}]*\}/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(css))) {
+    if (m[1]) names.add(m[1]);
+  }
+  return names;
+}
+
+/**
+ * Score how strongly a block looks like an RR anti-scrape / attribution watermark.
+ * Used so near-match phrasing is caught without eating normal story prose.
+ */
+export function royalRoadAntiScrapeScore(text: string): number {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t) return 0;
+  let score = 0;
+
+  // Strong, distinctive watermark phrases (David screenshot + known variants).
+  if (/copied without consent/i.test(t)) score += 3;
+  if (/supports their work/i.test(t)) score += 3;
+  if (/unauthorized (?:content|tale|use|usage|duplication)/i.test(t))
+    score += 3;
+  if (/not rightfully on/i.test(t)) score += 3;
+  if (/report(?: the)? violation/i.test(t)) score += 2;
+  if (/this story originates from a different website/i.test(t)) score += 3;
+  if (/unlawfully (?:taken|obtained|lifted)/i.test(t)) score += 3;
+  if (/content theft/i.test(t)) score += 2;
+  if (/stolen (?:copy|content|from)/i.test(t)) score += 2;
+  if (/genuine version of this novel/i.test(t)) score += 2;
+  if (/readers can find the author publishing/i.test(t)) score += 3;
+
+  // Weaker near-match cues — need several together.
+  if (/official (?:page|source|platform)/i.test(t)) score += 1;
+  if (/royal\s*road/i.test(t)) score += 1;
+  if (/without (?:the author's )?consent/i.test(t)) score += 1;
+  if (/support(?:s|ing)? (?:their|the author)/i.test(t)) score += 1;
+  if (/original (?:website|source|version|publication)/i.test(t)) score += 1;
+  if (/reading it there/i.test(t)) score += 1;
+  if (/this (?:version|page|narrative|tale|story|content|novel|book|text)/i.test(
+    t,
+  ) && /(?:copied|stolen|taken|obtained|lifted|misappropriated)/i.test(t)) {
+    score += 1;
+  }
+
+  return score;
+}
+
+/** Short watermark blocks only — long story paragraphs stay even if they share a phrase. */
+const ANTI_SCRAPE_MAX_CHARS = 420;
+const ANTI_SCRAPE_SCORE_THRESHOLD = 3;
+
+export function isRoyalRoadAntiScrapeText(text: string): boolean {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t || t.length > ANTI_SCRAPE_MAX_CHARS) return false;
+  return royalRoadAntiScrapeScore(t) >= ANTI_SCRAPE_SCORE_THRESHOLD;
+}
+
+/**
+ * Remove RR-injected anti-scrape / attribution nodes from a chapter-content root.
+ * Strips (1) CSS-hidden watermark classes and (2) short blocks matching known phrasing.
+ */
+export function stripRoyalRoadAntiScrapeNodes(
+  root: Element,
+  hiddenClassNames?: Set<string>,
+): void {
+  const hidden = hiddenClassNames ?? new Set<string>();
+
+  const toRemove: Element[] = [];
+
+  if (hidden.size) {
+    for (const el of Array.from(root.querySelectorAll("p, div, span"))) {
+      const classes = (el.getAttribute("class") || "")
+        .split(/\s+/)
+        .filter(Boolean);
+      if (classes.some((c) => hidden.has(c))) {
+        toRemove.push(el);
+      }
+    }
+  }
+
+  for (const el of Array.from(root.querySelectorAll("p, div, span"))) {
+    // Only leaf-ish blocks: skip containers that still hold other block children.
+    if (el.querySelector("p, div")) continue;
+    const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (isRoyalRoadAntiScrapeText(text)) {
+      toRemove.push(el);
+    }
+  }
+
+  for (const el of toRemove) {
+    el.remove();
+  }
+}
+
+/**
  * Split Royal Road chapter page into story body + author notes.
  * Live pages keep `.author-note-portlet` as siblings of `.chapter-content`;
  * some mirrors nest notes inside the content div — both are handled.
+ * Also strips RR anti-scrape watermark paragraphs (CSS-hidden + known phrasing).
  */
 export function extractRoyalRoadChapterParts(
   doc: Document,
@@ -154,10 +267,12 @@ export function extractRoyalRoadChapterParts(
     }
   }
 
+  const hiddenClasses = royalRoadHiddenAntiScrapeClassNames(doc);
   const clone = content.cloneNode(true) as Element;
   clone
     .querySelectorAll(".author-note-portlet")
     .forEach((n) => n.remove());
+  stripRoyalRoadAntiScrapeNodes(clone, hiddenClasses);
   const bodyHtml = clone.innerHTML.trim();
 
   return {

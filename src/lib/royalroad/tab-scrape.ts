@@ -113,8 +113,71 @@ function extractChapterPartsInPage(): {
     else after.push(html);
   }
 
+  // Strip RR anti-scrape watermarks (CSS-hidden classes + known phrasing).
+  // Keep in sync with stripRoyalRoadAntiScrapeNodes in content/royalroad/parse.ts.
+  const hiddenClasses = new Set<string>();
+  const cssRe =
+    /\.([A-Za-z0-9_-]+)\s*\{[^}]*display\s*:\s*none[^}]*(?:speak\s*:\s*never)?[^}]*\}/gi;
+  for (const style of Array.from(document.querySelectorAll("style"))) {
+    const css = style.textContent || "";
+    let m: RegExpExecArray | null;
+    cssRe.lastIndex = 0;
+    while ((m = cssRe.exec(css))) {
+      if (m[1]) hiddenClasses.add(m[1]);
+    }
+  }
+  const antiScrapeScore = (text: string): number => {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (!t) return 0;
+    let score = 0;
+    if (/copied without consent/i.test(t)) score += 3;
+    if (/supports their work/i.test(t)) score += 3;
+    if (/unauthorized (?:content|tale|use|usage|duplication)/i.test(t))
+      score += 3;
+    if (/not rightfully on/i.test(t)) score += 3;
+    if (/report(?: the)? violation/i.test(t)) score += 2;
+    if (/this story originates from a different website/i.test(t)) score += 3;
+    if (/unlawfully (?:taken|obtained|lifted)/i.test(t)) score += 3;
+    if (/content theft/i.test(t)) score += 2;
+    if (/stolen (?:copy|content|from)/i.test(t)) score += 2;
+    if (/genuine version of this novel/i.test(t)) score += 2;
+    if (/readers can find the author publishing/i.test(t)) score += 3;
+    if (/official (?:page|source|platform)/i.test(t)) score += 1;
+    if (/royal\s*road/i.test(t)) score += 1;
+    if (/without (?:the author's )?consent/i.test(t)) score += 1;
+    if (/support(?:s|ing)? (?:their|the author)/i.test(t)) score += 1;
+    if (/original (?:website|source|version|publication)/i.test(t)) score += 1;
+    if (/reading it there/i.test(t)) score += 1;
+    if (
+      /this (?:version|page|narrative|tale|story|content|novel|book|text)/i.test(
+        t,
+      ) &&
+      /(?:copied|stolen|taken|obtained|lifted|misappropriated)/i.test(t)
+    ) {
+      score += 1;
+    }
+    return score;
+  };
+
   const clone = content.cloneNode(true) as Element;
   clone.querySelectorAll(".author-note-portlet").forEach((n) => n.remove());
+  const toRemove: Element[] = [];
+  if (hiddenClasses.size) {
+    for (const el of Array.from(clone.querySelectorAll("p, div, span"))) {
+      const classes = (el.getAttribute("class") || "")
+        .split(/\s+/)
+        .filter(Boolean);
+      if (classes.some((c) => hiddenClasses.has(c))) toRemove.push(el);
+    }
+  }
+  for (const el of Array.from(clone.querySelectorAll("p, div, span"))) {
+    if (el.querySelector("p, div")) continue;
+    const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (text && text.length <= 420 && antiScrapeScore(text) >= 3) {
+      toRemove.push(el);
+    }
+  }
+  for (const el of toRemove) el.remove();
   const title =
     document
       .querySelector("h1")
