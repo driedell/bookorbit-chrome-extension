@@ -1,3 +1,5 @@
+import { collapsePervasiveAo3DoubleSpacing } from "./collapse-double-spacing";
+
 /**
  * AO3 full-work DOM helpers.
  *
@@ -62,7 +64,7 @@ export function extractChapterBodyHtml(chapterBlock: Element): string {
       }
     }
   }
-  return stripLandmarkHeadings(html);
+  return collapsePervasiveAo3DoubleSpacing(stripLandmarkHeadings(html));
 }
 
 /** Drop AO3 "Chapter Text" landmarks that full-work view injects into each article. */
@@ -162,12 +164,14 @@ export function extractDocumentChapterBody(doc: Document): string {
     "#chapters > div.userstuff[role='article'], #chapters .userstuff[role='article'], #workskin .userstuff[role='article']",
   );
   if (article?.innerHTML?.trim() && !article.closest(".summary, .notes")) {
-    return stripLandmarkHeadings(article.innerHTML);
+    return collapsePervasiveAo3DoubleSpacing(stripLandmarkHeadings(article.innerHTML));
   }
 
   for (const el of Array.from(doc.querySelectorAll("#chapters .userstuff, #workskin .userstuff"))) {
     if (el.closest(".summary, .notes, .end.notes, .chapter.preface, .preface, .work.meta, .afterword")) continue;
-    if (el.innerHTML?.trim()) return stripLandmarkHeadings(el.innerHTML);
+    if (el.innerHTML?.trim()) {
+      return collapsePervasiveAo3DoubleSpacing(stripLandmarkHeadings(el.innerHTML));
+    }
   }
   return "";
 }
