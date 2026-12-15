@@ -2,6 +2,10 @@
 
 Chrome MV3 extension that sends fanfic works from **AO3**, **FanFiction.net**, **Wattpad**, and **Royal Road** to your BookOrbit library, and runs **Scan FanFics** light-meta in the browser.
 
+## Working tip
+
+Long-lived branch: **`main`** (formerly `feat/fanfic-thin-extension`). This is the Nest-assist thin extension: browser light-meta Scan + EPUB Send/Pull. Pair with BookOrbit fork tip `feat/fanfic-manager` on [driedell/bookorbit](https://github.com/driedell/bookorbit).
+
 ## Hybrid ownership (0.9.x)
 
 | Concern                                              | Owner                                                                     |
